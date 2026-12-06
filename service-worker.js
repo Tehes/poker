@@ -45,6 +45,7 @@ const CORE_ASSETS = [
 	"./hole-cards.html",
 	"./remoteTable.html",
 	"./js/app.js",
+	"./js/version.js",
 	"./js/analytics.js",
 	"./js/gameEngine.js",
 	"./js/playerProfile.js",
