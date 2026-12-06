@@ -70,7 +70,9 @@ async function registerServiceWorker(projectSlug, serviceWorkerVersion) {
 			{ scope: "./", updateViaCache: "none" },
 		);
 
-		registration.update();
+		registration.update().catch((error) => {
+			console.log("Service Worker update check failed:", error);
+		});
 
 		console.log(
 			`Service Worker registered for project "${projectSlug}" with scope:`,
