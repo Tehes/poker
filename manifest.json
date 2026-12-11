@@ -14,7 +14,6 @@
         }
     ],
     "start_url": "./",
-    "id": "/poker/index.html",
     "background_color": "#2e426b",
     "display": "standalone",
     "theme_color": "#2e426b"
