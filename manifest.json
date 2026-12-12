@@ -1,6 +1,7 @@
 {
     "short_name": "Poker",
     "name": "Poker",
+    "description": "Play Texas Hold'em solo against bots or with friends who join the shared table by QR code or link and view their own cards on their phones.",
     "icons": [
         {
             "src": "icons/poker-chip.svg",
