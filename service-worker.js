@@ -101,9 +101,15 @@ self.addEventListener("fetch", (event) => {
 		return;
 	}
 
+	// Static pages in this scope read query parameters only on the client.
+	const isStaticHtmlNavigation = event.request.mode === "navigate" &&
+		requestUrl.href.startsWith(self.registration.scope) &&
+		(requestUrl.pathname.endsWith("/") || /\.html?$/i.test(requestUrl.pathname));
+	const cacheKey = isStaticHtmlNavigation ? requestUrl.origin + requestUrl.pathname : event.request;
+
 	event.respondWith(
 		caches.open(CACHE_NAME).then(async (cache) => {
-			const cached = await cache.match(event.request);
+			const cached = await cache.match(cacheKey);
 
 			const fetchPromise = fetch(event.request)
 				.then((networkResponse) => {
@@ -116,7 +122,7 @@ self.addEventListener("fetch", (event) => {
 
 					// Cache normal 200 OK responses and opaque cross origin responses (e.g. Google Fonts)
 					if (isOk || isOpaque) {
-						cache.put(event.request, networkResponse.clone());
+						cache.put(cacheKey, networkResponse.clone());
 					}
 
 					return networkResponse;
