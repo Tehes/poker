@@ -1,3 +1,31 @@
+/*
+ * Offline strategy
+ *
+ * These projects are websites first. Offline support is an
+ * optional convenience, especially for returning PWA users.
+ * Full offline availability after the first visit is generally
+ * not a goal.
+ *
+ * Precaching makes sense primarily when normal browsing is
+ * unlikely to cover a complete set of resources that users
+ * may reasonably expect to be available offline.
+ *
+ * Users should not have to deliberately visit every variation,
+ * select every option, or encounter every possible outcome
+ * just to make those resources available offline.
+ *
+ * The benefits of precaching should outweigh the additional
+ * download size and maintenance cost, taking expected reuse
+ * into account.
+ *
+ * Where possible, asset lists should be derived from existing
+ * project data to avoid maintaining duplicate inventories.
+ *
+ * API data that requires caching belongs in a separate,
+ * application-managed cache with its own refresh and
+ * invalidation logic, independent of the service worker cache.
+ */
+
 /* --------------------------------------------------------------------------------------------------
  * Generic Service Worker template
  * - Per project cache namespace based on PROJECT_SLUG
