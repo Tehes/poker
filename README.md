@@ -255,100 +255,20 @@ Core principles:
 
 ---
 
-## 🐞 Debugging and Batch Testing
+## 🔎 How the Bots Are Tested
 
-Set `DEBUG_FLOW` to `true` in `js/app.js` to print detailed, timestamped messages about the betting
-flow. Enable this flag when investigating hangs or unexpected behavior.
+Suppose a bot faces a bet on the turn and folds. Would calling have worked out better?
+The replay tool can return to that decision with the same cards, stacks and bets, then play
+out the rest of the hand both ways. Comparing many such hands helps separate a recurring
+mistake from a single unlucky river.
 
-### Automated Tests
+The same game engine can also run thousands of tournaments without a browser. Strategy
+comparisons pair tournaments using the same random seed and rotate seats to account for
+position. Opponents range from tight, selective players to aggressive reraisers and players
+who call often. A change that works against one lineup can backfire against another.
 
-Run `deno test` from the repository root. The suite covers game rules, player profiles, bot
-decisions, and the matchup tools. It includes fixed Preflop and Postflop scenarios for the
-opponent profiles.
-
-### Automated Batch Runs
-
-For repeatable bot-vs-bot runs with detailed decision logs and aggregate bot-behavior metrics, use
-the browserless engine batch runner first:
-
-```sh
-deno task engine:batch
-deno task engine:batch:equity
-deno task engine:batch:500
-deno task engine:batch:1000
-```
-
-`engineBatch` runs full bot tournaments directly through the pure engine without launching a
-browser. It is the primary runner for bot tuning, poker-rule changes, tournament flow, outcome
-joining, and large samples. Each run writes `run-NN.json` with metrics and `run-NN.details.json`
-with engine events and bot decisions. Join the two decision records by `handId` and `decisionId`
-within a run. Output defaults to `tmp/poker-engine-batch-YYYYMMDD-HHMMSS/` and includes a combined
-`summary.json`.
-`deno task engine:batch` runs 100 tournaments by default; use the 500 or 1000 task when a bot-tuning
-change is noisy and needs a larger sample.
-
-`deno task engine:batch:equity` enables a slower diagnostic pass after each run. It enriches
-postflop decisions with approximate current equity against the still-active players' actual hole
-cards; Turn and River are exact, Flop is exact under the normal board cap, and Preflop stays off by
-default because hand family, position, domination, and playability are usually more useful there.
-Use `--equity-preflop` only when you explicitly want selective Preflop leak candidates included.
-
-Use the browser speedmode runner only when you need an end-to-end browser smoke test:
-
-```sh
-deno task speedmode
-deno task speedmode:10
-```
-
-`speedmodeBatch` starts a local static server, opens the table in headless Chrome with
-`?speedmode=1&botdebug=detail`, and writes one log plus one JSON summary per run. By default the
-output goes to `tmp/poker-speedmode-batch-YYYYMMDD-HHMMSS/`. Use it for app integration, DOM,
-timer, notification, animation, bootstrap, and browser-context behavior.
-
-Both runners share the same analysis layer. The detailed bot log includes tags such as `PMH`
-(private made hand via positive edge), `Edge` (private score minus public board score), and `PRE`
-(private raise edge at `>= 0.05`) to make postflop validation easier. `LT` distinguishes `none`,
-`kicker`, `meaningful`, and `structural` lifts.
-
-Recommended workflow: after bot logic, engine rules, or tournament-flow changes, run
-`deno task engine:batch` first. If the direction still looks plausible but noisy, run
-`engine:batch:500` or `engine:batch:1000`. After browser orchestration or UI-side-effect changes,
-run `deno task speedmode` or `deno task speedmode:10`.
-
-Useful overrides:
-
-```sh
-deno task engine:batch -- --runs=25 --max-hands=500
-deno task engine:batch -- --out=tmp/poker-engine-latest
-deno task engine:batch -- --equity --equity-limit=1000
-deno task engine:batch -- --equity-preflop --runs=10
-CHROME_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" deno task speedmode -- --runs=3
-deno task speedmode -- --out=tmp/poker-speedmode-latest
-```
-
-### Opponent Matchups and Replays
-
-The browserless matchup tools use fixed seeds and rotate seat assignments. The opponent pool
-includes a self-play reference, a mixed table with TAG, LAG, Calling Station, and Nit profiles,
-and a table with an extra LAG. Choose a fresh output path for each run.
-
-| Task | When to use it |
-| --- | --- |
-| `engine:matchup` | Run full tournaments across lineups and compare action counts, chip results, and wins by seat role. |
-| `engine:diagnose` | Find spots where the test bot behaves differently in self-play and in the mixed field. This writes `summary.json` and a compressed decision log. |
-| `engine:experiment` | Compare baseline and candidate strategies in the same opponent field using paired tournaments. |
-| `engine:replay` | Branch from the same cards and table state to compare an alternative decision through the end of the hand. |
-
-```sh
-deno task engine:matchup scripts/matchupPool.js tmp/matchup-pool.json
-deno task engine:diagnose -- --runs=100 --out=tmp/matchup-diagnosis
-deno task engine:experiment scripts/matchupAudit.js tmp/matchup-audit.json
-deno task engine:replay scripts/matchupReplayAudit.js tmp/matchup-replay-audit.json
-```
-
-The experiment and replay examples run the same strategy on both sides to check reproducibility.
-For your own comparisons, see the [Bot Tuning Playbook](scripts/docs/bot-tuning-playbook.md)
-and [Matchup Experiment Guide](scripts/docs/matchup-experiments.md).
+The analysis can use hidden cards after a tournament to measure how much equity a hand had.
+During play, each bot makes its decision using its own cards and what it can observe at the table.
 
 ---
 
