@@ -1,11 +1,5 @@
 # Poker Guidelines
 
-## Working agreement
-
-- Explain the scope and expected effects before each implementation step and wait for approval.
-- The repository owner handles commits and pushes.
-- Suggest an English commit title after each completed implementation step.
-
 ## Bot development
 
 Before investigating or changing bot behavior, read the

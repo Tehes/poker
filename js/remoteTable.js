@@ -2,27 +2,8 @@
 MODULE BOUNDARY: Synced Remote Table Runtime
 ================================================================================================== */
 
-// CURRENT STATE: Polls one table projection and maps synchronized state into shared table-view
-// renderer and action-control helpers.
-// TARGET STATE: Stay a thin runtime wrapper around polling, projection mapping, and shared helper
-// composition.
-// PUT HERE: Remote table polling, projection handling, and glue code that connects shared view and
-// control modules.
-// DO NOT PUT HERE: Reimplemented poker rules, sync schema helpers, or generic render-only
-// primitives.
-
-/* --------------------------------------------------------------------------------------------------
-Imports
----------------------------------------------------------------------------------------------------*/
-
-import {
-	configureViewSwitchLink,
-	createSeatActionControls,
-	getSeatPendingAction,
-	setViewSwitchLinkVisible,
-	shouldShowSeatActionControls,
-} from "./shared/humanTurnController.js";
-import { getSeatView, getTableView } from "./shared/syncViewModel.js";
+import { createSeatActionControls } from "./shared/humanTurnController.js";
+import { connectPlayer } from "./shared/multiplayer.js";
 import { initSound, initSoundButton, playTurnChime } from "./shared/sound.js";
 import {
 	clearChipTransferAnimation,
@@ -76,37 +57,11 @@ const seatRefs = Array.from(document.querySelectorAll(".seat")).map((seatEl, sea
 	winnerReactionEl: seatEl.querySelector(".winner-reaction"),
 	winnerReactionTimer: null,
 }));
-const urlParams = new URLSearchParams(globalThis.location.search);
-const tableId = urlParams.get("tableId") || "";
-const seatIndexParam = parseOptionalInt(urlParams.get("seatIndex"));
-const STATE_ENDPOINT = "https://poker.tehes.deno.net/state";
-const ACTION_ENDPOINT = "https://poker.tehes.deno.net/action";
-const REFRESH_INTERVAL = 750;
-const HEARTBEAT_INTERVAL = 5000;
-const ACTION_STEP = 10;
 const DEFAULT_NOTIFICATION = "Waiting for updates...";
-let lastVersion = 0;
-let nextHeartbeatAt = 0;
-let pollTimeoutId = null;
-let isPolling = false;
-
-/* --------------------------------------------------------------------------------------------------
-Helpers
----------------------------------------------------------------------------------------------------*/
-
-function parseOptionalInt(value) {
-	if (value === null || value === "") {
-		return null;
-	}
-	const parsed = Number.parseInt(value, 10);
-	return Number.isNaN(parsed) ? null : parsed;
-}
-
+let player = null;
 const actionControls = createSeatActionControls({
-	tableId,
-	seatIndex: seatIndexParam,
-	actionEndpoint: ACTION_ENDPOINT,
-	actionStep: ACTION_STEP,
+	switchLink: remoteSwitchLink,
+	sendAction: (turnToken, request) => player.sendAction(turnToken, request),
 	visibleElements: [
 		foldButton,
 		actionButton,
@@ -118,7 +73,6 @@ const actionControls = createSeatActionControls({
 	sliderOutput,
 	decrementButton: amountDecrementButton,
 	incrementButton: amountIncrementButton,
-	onActionError: () => setNotification("Action request failed."),
 	onNewTurn: () => playTurnChime(),
 });
 
@@ -154,22 +108,21 @@ function getRemotePlayerRenderData(playersPublic = []) {
 		.filter((player) => player !== null);
 }
 
-function applyRemoteState(payload) {
-	const tableView = getTableView(payload);
-	const seatView = getSeatView(payload);
-	if (!tableView || !seatView || seatView.seatIndex !== seatIndexParam) {
-		setViewSwitchLinkVisible(remoteSwitchLink, false);
-		actionControls.hide();
+function clearTable() {
+	actionControls.hide();
+	clearChipTransferAnimation(tableRenderTarget);
+	seatRefs.forEach(clearRenderedSeat);
+	renderCommunityCards(communityCardSlots, []);
+	potEl.textContent = "0";
+}
+
+function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
+	if (!seatView) {
+		clearTable();
 		setNotification("Seat unavailable.");
-		clearChipTransferAnimation(tableRenderTarget);
-		seatRefs.forEach(clearRenderedSeat);
-		renderCommunityCards(communityCardSlots, []);
-		potEl.textContent = "0";
 		return;
 	}
 
-	const pendingAction = getSeatPendingAction(tableView, seatIndexParam);
-	const showTurnControls = shouldShowSeatActionControls(seatView, pendingAction, seatIndexParam);
 	const playersPublic = Array.isArray(tableView.playersPublic) ? tableView.playersPublic : [];
 	seatRefs.forEach(clearRenderedSeat);
 	playersPublic.forEach((publicSeat) => {
@@ -180,7 +133,7 @@ function applyRemoteState(payload) {
 
 		renderProjectedSeat(seatRef, publicSeat, {
 			activeSeatIndex: tableView.activeSeatIndex,
-			ownSeatIndex: seatIndexParam,
+			ownSeatIndex: seatView.seatIndex,
 			ownSeatView: seatView,
 		});
 		renderSeatActionLabel(seatRef, {
@@ -211,72 +164,8 @@ function applyRemoteState(payload) {
 		clearChipTransferAnimation(tableRenderTarget);
 	}
 	renderCommunityCards(communityCardSlots, tableView.communityCards);
-	actionControls.render(seatView, pendingAction);
-	setViewSwitchLinkVisible(remoteSwitchLink, !showTurnControls);
+	actionControls.render(seatView, turn, enabled);
 	renderNotifications(tableView.notifications);
-}
-
-async function pollState() {
-	if (
-		!tableId || seatIndexParam === null || isPolling || document.visibilityState !== "visible"
-	) {
-		return;
-	}
-
-	isPolling = true;
-	try {
-		const now = Date.now();
-		const sendHeartbeat = now >= nextHeartbeatAt;
-		const url = `${STATE_ENDPOINT}?tableId=${
-			encodeURIComponent(tableId)
-		}&seatIndex=${seatIndexParam}&sinceVersion=${lastVersion}${sendHeartbeat ? "&heartbeat=1" : ""}`;
-		const res = await fetch(url, { cache: "no-store" });
-		if (res.ok && sendHeartbeat) {
-			nextHeartbeatAt = now + HEARTBEAT_INTERVAL;
-		}
-		if (res.status === 204) {
-			return;
-		}
-		if (res.ok) {
-			const payload = await res.json();
-			lastVersion = payload.version;
-			applyRemoteState(payload);
-			return;
-		}
-		setViewSwitchLinkVisible(remoteSwitchLink, false);
-		actionControls.hide();
-		setNotification("Table unavailable.");
-	} catch (error) {
-		console.warn("state fetch failed", error);
-		setViewSwitchLinkVisible(remoteSwitchLink, false);
-		actionControls.hide();
-		setNotification("Connection lost.");
-	} finally {
-		isPolling = false;
-		schedulePoll();
-	}
-}
-
-function schedulePoll() {
-	if (document.visibilityState !== "visible") {
-		pollTimeoutId = null;
-		return;
-	}
-	pollTimeoutId = setTimeout(pollState, REFRESH_INTERVAL);
-}
-
-function handleVisibilityChange() {
-	if (pollTimeoutId !== null) {
-		clearTimeout(pollTimeoutId);
-		pollTimeoutId = null;
-	}
-	if (document.visibilityState !== "visible") {
-		return;
-	}
-	nextHeartbeatAt = 0;
-	if (!isPolling) {
-		pollState();
-	}
 }
 
 /* --------------------------------------------------------------------------------------------------
@@ -286,22 +175,23 @@ Bootstrap
 function init() {
 	initSound();
 	initSoundButton(soundButton);
-	document.addEventListener("visibilitychange", handleVisibilityChange);
 	actionControls.init();
-	configureViewSwitchLink(remoteSwitchLink, "hole-cards.html", tableId, seatIndexParam);
-	clearChipTransferAnimation(tableRenderTarget);
-	seatRefs.forEach(clearRenderedSeat);
-	setViewSwitchLinkVisible(remoteSwitchLink, false);
-	renderCommunityCards(communityCardSlots, []);
-	actionControls.hide();
-
-	if (!tableId || seatIndexParam === null) {
-		setNotification("Missing table link.");
-		return;
-	}
-
-	setNotification("Loading table...");
-	pollState();
+	clearTable();
+	player = connectPlayer({
+		switchLink: remoteSwitchLink,
+		onState: applyRemoteState,
+		onActionError: () => setNotification("Action request failed."),
+		onDisconnect: (closed) => {
+			if (closed) {
+				clearTable();
+				setNotification("Table unavailable.");
+			} else {
+				actionControls.hide();
+				setNotification("Connection lost.");
+			}
+		},
+	});
+	setNotification(player ? "Loading table..." : "Missing table link.");
 }
 
 globalThis.remoteTable = {

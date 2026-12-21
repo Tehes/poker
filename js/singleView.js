@@ -2,27 +2,8 @@
 MODULE BOUNDARY: Synced Single-Seat Runtime
 ================================================================================================== */
 
-// CURRENT STATE: Polls one private seat projection and maps synchronized state into the local seat
-// view.
-// TARGET STATE: Stay a thin runtime wrapper around seat projection polling and private-seat UI
-// mapping.
-// PUT HERE: Seat polling, projection handling, and glue code that connects shared helpers to the
-// local seat UI.
-// DO NOT PUT HERE: Recomputed poker rules, visibility decisions, shared action math, or renderer
-// primitives.
-
-/* --------------------------------------------------------------------------------------------------
-Imports
----------------------------------------------------------------------------------------------------*/
-
-import {
-	configureViewSwitchLink,
-	createSeatActionControls,
-	getSeatPendingAction,
-	setViewSwitchLinkVisible,
-	shouldShowSeatActionControls,
-} from "./shared/humanTurnController.js";
-import { getSeatView, getTableView } from "./shared/syncViewModel.js";
+import { createSeatActionControls } from "./shared/humanTurnController.js";
+import { connectPlayer } from "./shared/multiplayer.js";
 import { initSound, initSoundButton, playTurnChime } from "./shared/sound.js";
 
 /* --------------------------------------------------------------------------------------------------
@@ -49,44 +30,10 @@ const singleSliderOutput = document.getElementById("single-slider-output");
 const singleSwitchLink = document.getElementById("single-switch-link");
 const soundButton = document.getElementById("sound-button");
 const onlineOnlyElements = [betEl, potEl, singleActionPanelEl];
-const urlParams = new URLSearchParams(globalThis.location.search);
-const tableId = urlParams.get("tableId") || "";
-const STATE_ENDPOINT = "https://poker.tehes.deno.net/state";
-const ACTION_ENDPOINT = "https://poker.tehes.deno.net/action";
-const REFRESH_INTERVAL = 750;
-const HEARTBEAT_INTERVAL = 5000;
-const ACTION_STEP = 10;
-let lastVersion = 0;
-let nextHeartbeatAt = 0;
-let pollTimeoutId = null;
-let isPolling = false;
-let hasSyncedState = false;
-
-function parseOptionalInt(value) {
-	if (value === null || value === "") {
-		return null;
-	}
-	const parsed = Number.parseInt(value, 10);
-	return Number.isNaN(parsed) ? null : parsed;
-}
-
-function getInitialViewState() {
-	return {
-		card1: urlParams.get("card1") || "",
-		card2: urlParams.get("card2") || "",
-		playerName: urlParams.get("name") || "",
-		chips: parseOptionalInt(urlParams.get("chips")),
-		seatIndex: parseOptionalInt(urlParams.get("seatIndex")),
-	};
-}
-
-const initialViewState = getInitialViewState();
-const seatIndexParam = initialViewState.seatIndex;
+let player = null;
 const actionControls = createSeatActionControls({
-	tableId,
-	seatIndex: seatIndexParam,
-	actionEndpoint: ACTION_ENDPOINT,
-	actionStep: ACTION_STEP,
+	switchLink: singleSwitchLink,
+	sendAction: (turnToken, request) => player.sendAction(turnToken, request),
 	visibleElements: [
 		singleFoldButton,
 		singleActionButton,
@@ -109,40 +56,26 @@ function init() {
 	initSound();
 	initSoundButton(soundButton);
 	document.addEventListener("touchstart", function () {}, false);
-	document.addEventListener("visibilitychange", handleVisibilityChange);
 	actionControls.init();
-	configureViewSwitchLink(singleSwitchLink, "remoteTable.html", tableId, seatIndexParam);
-	clearSyncedDisplays();
-	applyParams();
-	consumeLaunchParams();
-	if (!tableId || seatIndexParam === null) {
-		setOnlineElementsVisible(false);
-		actionControls.hide();
-		return;
-	}
-	pollState();
+	clearSeat();
+	player = connectPlayer({
+		switchLink: singleSwitchLink,
+		onState: applyRemoteState,
+		onDisconnect: (closed) => {
+			if (closed) {
+				clearSeat();
+			} else {
+				setOnlineElementsVisible(false);
+			}
+		},
+	});
 }
 
-function applyParams() {
-	setCards(initialViewState.card1, initialViewState.card2);
-	nameBadge.textContent = initialViewState.playerName;
-	if (typeof initialViewState.chips === "number") {
-		chipsEl.textContent = initialViewState.chips;
-	}
-}
-
-function consumeLaunchParams() {
-	if (!globalThis.location.search) {
-		return;
-	}
-
-	const cleanUrl = new URL(globalThis.location.href);
-	cleanUrl.searchParams.delete("card1");
-	cleanUrl.searchParams.delete("card2");
-	cleanUrl.searchParams.delete("name");
-	cleanUrl.searchParams.delete("chips");
-	cleanUrl.searchParams.delete("t");
-	globalThis.history.replaceState(globalThis.history.state, "", cleanUrl.toString());
+function clearSeat() {
+	setOnlineElementsVisible(false);
+	setCards(null, null);
+	nameBadge.textContent = "";
+	chipsEl.textContent = "";
 }
 
 function setCards(card1, card2, folded = false) {
@@ -177,7 +110,6 @@ function setOnlineElementsVisible(isOnline) {
 	});
 	if (!isOnline) {
 		notificationsEl.classList.add("hidden");
-		setViewSwitchLinkVisible(singleSwitchLink, false);
 		actionControls.hide();
 		clearSyncedDisplays();
 	}
@@ -215,81 +147,13 @@ function renderWinProbability(value, shouldShow) {
 	winProbabilityEl.classList.toggle("hidden", !showValue);
 }
 
-// Constant polling is intentional.
-// Poker tables have bursty activity; 204 does not imply inactivity ahead.
-async function pollState() {
-	if (
-		!tableId || seatIndexParam === null || isPolling || document.visibilityState !== "visible"
-	) {
+function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
+	if (!seatView) {
+		clearSeat();
 		return;
 	}
-	isPolling = true;
-	try {
-		const now = Date.now();
-		const sendHeartbeat = now >= nextHeartbeatAt;
-		const url = `${STATE_ENDPOINT}?tableId=${
-			encodeURIComponent(tableId)
-		}&seatIndex=${seatIndexParam}&sinceVersion=${lastVersion}${sendHeartbeat ? "&heartbeat=1" : ""}`;
-		const res = await fetch(url);
-		if (res.ok && sendHeartbeat) {
-			nextHeartbeatAt = now + HEARTBEAT_INTERVAL;
-		}
-		if (res.status === 204) {
-			setOnlineElementsVisible(hasSyncedState);
-			return;
-		}
-		if (res.ok) {
-			const payload = await res.json();
-			lastVersion = payload.version;
-			setOnlineElementsVisible(applyRemoteState(payload));
-		} else {
-			setOnlineElementsVisible(false);
-		}
-	} catch (error) {
-		console.warn("state fetch failed", error);
-		setOnlineElementsVisible(false);
-	} finally {
-		isPolling = false;
-		schedulePoll();
-	}
-}
 
-function schedulePoll() {
-	if (document.visibilityState !== "visible") {
-		pollTimeoutId = null;
-		return;
-	}
-	pollTimeoutId = setTimeout(pollState, REFRESH_INTERVAL);
-}
-
-function handleVisibilityChange() {
-	if (pollTimeoutId !== null) {
-		clearTimeout(pollTimeoutId);
-		pollTimeoutId = null;
-	}
-	if (document.visibilityState !== "visible") {
-		return;
-	}
-	nextHeartbeatAt = 0;
-	if (!isPolling) {
-		pollState();
-	}
-}
-
-function applyRemoteState(payload) {
-	const tableView = getTableView(payload);
-	const seatView = getSeatView(payload);
-	if (!tableView || !seatView || seatView.seatIndex !== seatIndexParam) {
-		hasSyncedState = false;
-		setViewSwitchLinkVisible(singleSwitchLink, false);
-		actionControls.hide();
-		clearSyncedDisplays();
-		return false;
-	}
-
-	hasSyncedState = true;
-	const pendingAction = getSeatPendingAction(tableView, seatIndexParam);
-	const showTurnControls = shouldShowSeatActionControls(seatView, pendingAction, seatIndexParam);
+	setOnlineElementsVisible(true);
 	nameBadge.textContent = seatView.name;
 	setCards(seatView.holeCards?.[0], seatView.holeCards?.[1], seatView.folded);
 	setChips(seatView.chips, seatView.roundBet, tableView.pot);
@@ -298,9 +162,7 @@ function applyRemoteState(payload) {
 	// The single view only applies them and does not compute odds or hand labels itself.
 	renderHandStrength(seatView.handStrengthLabel || "");
 	renderWinProbability(seatView.winProbability, seatView.showWinProbability === true);
-	actionControls.render(seatView, pendingAction);
-	setViewSwitchLinkVisible(singleSwitchLink, !showTurnControls);
-	return true;
+	actionControls.render(seatView, turn, enabled);
 }
 
 /* --------------------------------------------------------------------------------------------------

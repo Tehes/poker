@@ -23,35 +23,6 @@ import {
 	normalizeActionAmount,
 } from "./actionModel.js";
 
-export function shouldShowSeatActionControls(seatView, pendingAction, seatIndex) {
-	return !!pendingAction &&
-		pendingAction.seatIndex === seatIndex &&
-		!seatView.folded &&
-		!seatView.allIn;
-}
-
-export function getSeatPendingAction(tableView, seatIndex) {
-	const tablePendingAction = tableView?.pendingAction ?? null;
-	if (tablePendingAction?.seatIndex === seatIndex) {
-		return tablePendingAction;
-	}
-	return null;
-}
-
-export function configureViewSwitchLink(linkEl, targetPath, tableId, seatIndex) {
-	if (!linkEl || !tableId || seatIndex === null) {
-		return;
-	}
-	linkEl.href = `${targetPath}?tableId=${encodeURIComponent(tableId)}&seatIndex=${seatIndex}`;
-}
-
-export function setViewSwitchLinkVisible(linkEl, isVisible) {
-	if (!linkEl) {
-		return;
-	}
-	linkEl.classList.toggle("hidden", !isVisible);
-}
-
 function getSliderStepAmount(amountSlider) {
 	const parsedStep = Number.parseInt(amountSlider.step, 10);
 	if (Number.isNaN(parsedStep) || parsedStep <= 0) {
@@ -295,20 +266,18 @@ export function createHumanTurnController({
 	sliderOutput,
 	decrementButton = null,
 	incrementButton = null,
-	actionPollInterval = 1000,
 	actionStep = 10,
 	onControlsHidden = null,
 	onNewTurn = null,
 	setActiveTurnPlayer,
 	setPendingAction,
 	clearPendingAction,
-	fetchPendingRemoteAction,
 	applyTurnAction,
 	continueAfterResolvedTurn,
 	getPlayerActionState,
 	getResolvedTurnMeta,
 }) {
-	// The host wrapper owns turn session state and polling.
+	// The host wrapper owns turn session state for both local and remote input.
 	// The shared UI shell above only handles controls, listeners, and reset behavior.
 	let activeTurnState = null;
 	const turnActionUi = createTurnActionUi({
@@ -327,19 +296,10 @@ export function createHumanTurnController({
 		onHidden: onControlsHidden,
 	});
 
-	function clearRemoteActionTimer(turnState) {
-		if (!turnState || turnState.remoteActionTimer === null) {
-			return;
-		}
-		clearTimeout(turnState.remoteActionTimer);
-		turnState.remoteActionTimer = null;
-	}
-
 	function releaseActiveTurn({ clearPending = false } = {}) {
 		const turnState = activeTurnState;
 		if (turnState) {
 			turnState.cancelled = true;
-			clearRemoteActionTimer(turnState);
 			if (
 				clearPending &&
 				turnState.pendingAction &&
@@ -362,14 +322,6 @@ export function createHumanTurnController({
 	}
 
 	function normalizeRemoteActionRequest(turnState, remoteAction) {
-		if (
-			!remoteAction ||
-			remoteAction.seatIndex !== turnState.player.seatIndex ||
-			remoteAction.turnToken !== turnState.pendingAction?.turnToken
-		) {
-			return null;
-		}
-
 		switch (remoteAction.action) {
 			case "fold":
 				return { action: "fold" };
@@ -438,58 +390,21 @@ export function createHumanTurnController({
 		return true;
 	}
 
-	function scheduleRemoteActionPoll(turnState) {
-		if (
-			activeTurnState !== turnState ||
-			turnState.turnResolved ||
-			turnState.cancelled ||
-			!turnState.pendingAction?.turnToken
-		) {
-			return;
-		}
-		turnState.remoteActionTimer = setTimeout(() => {
-			pollRemoteAction(turnState);
-		}, actionPollInterval);
-	}
-
-	async function pollRemoteAction(turnState) {
-		turnState.remoteActionTimer = null;
-		if (
-			activeTurnState !== turnState ||
-			turnState.turnResolved ||
-			turnState.cancelled ||
-			turnState.remoteActionInFlight ||
-			!turnState.pendingAction?.turnToken
-		) {
-			return;
+	function submitRemoteAction(remoteAction) {
+		const turnState = activeTurnState;
+		const pending = turnState?.pendingAction;
+		if (!pending || remoteAction.seatIndex !== pending.seatIndex || remoteAction.turnToken !== pending.turnToken) {
+			// A local action may already have advanced the game.
+			return null;
 		}
 
-		turnState.remoteActionInFlight = true;
-		try {
-			const remoteAction = await fetchPendingRemoteAction(turnState.pendingAction.turnToken);
-			if (
-				activeTurnState !== turnState ||
-				turnState.turnResolved ||
-				turnState.cancelled
-			) {
-				return;
-			}
-			const normalizedRequest = normalizeRemoteActionRequest(turnState, remoteAction);
-			if (normalizedRequest) {
-				submitHumanTurn(turnState, normalizedRequest);
-				return;
-			}
-		} finally {
-			turnState.remoteActionInFlight = false;
+		const request = normalizeRemoteActionRequest(turnState, remoteAction);
+		if (!submitHumanTurn(turnState, request)) {
+			// A rejected request ends this attempt, but the same player still has to act.
+			turnState.pendingAction = setPendingAction(turnState.player);
+			return false;
 		}
-
-		if (
-			activeTurnState === turnState &&
-			turnState.turnResolved !== true &&
-			turnState.cancelled !== true
-		) {
-			scheduleRemoteActionPoll(turnState);
-		}
+		return true;
 	}
 
 	function runHumanTurn({ player, cycles, nextPlayer }) {
@@ -503,8 +418,6 @@ export function createHumanTurnController({
 			nextPlayer,
 			actionState: getPlayerActionState(player),
 			pendingAction: null,
-			remoteActionTimer: null,
-			remoteActionInFlight: false,
 			turnResolved: false,
 			cancelled: false,
 			pendingActionCleared: false,
@@ -518,22 +431,19 @@ export function createHumanTurnController({
 			onSubmit: (actionRequest) => submitHumanTurn(turnState, actionRequest),
 			onFold: () => submitHumanTurn(turnState, { action: "fold" }),
 		});
-		if (turnState.pendingAction?.turnToken) {
-			scheduleRemoteActionPoll(turnState);
-		}
 	}
 
 	return {
 		init,
 		hide,
 		runHumanTurn,
+		submitRemoteAction,
 	};
 }
 
 export function createSeatActionControls({
-	tableId,
-	seatIndex,
-	actionEndpoint,
+	switchLink,
+	sendAction,
 	actionStep = 10,
 	visibleElements = [],
 	foldButton,
@@ -542,13 +452,12 @@ export function createSeatActionControls({
 	sliderOutput,
 	decrementButton = null,
 	incrementButton = null,
-	onActionError = null,
 	onNewTurn = null,
 }) {
 	// Synced seat views only submit actions to the host/backend.
 	// They reuse the same control shell, but do not own a local turn lifecycle.
 	let currentPendingAction = null;
-	let isSubmittingAction = false;
+	let lastChimedToken = null;
 	const turnActionUi = createTurnActionUi({
 		visibleElements,
 		foldButton,
@@ -560,36 +469,9 @@ export function createSeatActionControls({
 		actionStep,
 	});
 
-	async function submitActionRequest(actionRequest) {
-		if (!currentPendingAction || !tableId || seatIndex === null || isSubmittingAction) {
-			return;
-		}
-
-		isSubmittingAction = true;
-		turnActionUi.setEnabled(false);
-
-		try {
-			const res = await fetch(actionEndpoint, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					tableId,
-					seatIndex,
-					turnToken: currentPendingAction.turnToken,
-					action: actionRequest.action,
-					amount: actionRequest.amount ?? null,
-				}),
-			});
-			if (!res.ok) {
-				throw new Error(`action request failed with status ${res.status}`);
-			}
-		} catch (error) {
-			console.warn("action request failed", error);
-			isSubmittingAction = false;
-			turnActionUi.setEnabled(true);
-			if (typeof onActionError === "function") {
-				onActionError(error);
-			}
+	function submitActionRequest(actionRequest) {
+		if (currentPendingAction && sendAction(currentPendingAction.turnToken, actionRequest)) {
+			turnActionUi.setEnabled(false);
 		}
 	}
 
@@ -599,25 +481,27 @@ export function createSeatActionControls({
 
 	function hide() {
 		currentPendingAction = null;
-		isSubmittingAction = false;
+		switchLink.classList.add("hidden");
 		turnActionUi.hide();
 	}
 
-	function render(seatView, pendingAction) {
-		if (!shouldShowSeatActionControls(seatView, pendingAction, seatIndex)) {
+	function render(seat, turn, enabled) {
+		if (!turn || turn.seatIndex !== seat.seatIndex || seat.folded || seat.allIn) {
 			hide();
+			switchLink.classList.remove("hidden");
 			return;
 		}
 
-		const isNewTurn = currentPendingAction?.turnToken !== pendingAction.turnToken;
-		currentPendingAction = pendingAction;
-		if (isNewTurn) {
-			isSubmittingAction = false;
+		const isNewTurn = currentPendingAction?.turnToken !== turn.turnToken;
+		currentPendingAction = turn;
+		switchLink.classList.add("hidden");
+		if (enabled && lastChimedToken !== turn.turnToken) {
+			lastChimedToken = turn.turnToken;
 			onNewTurn?.();
 		}
-		turnActionUi.show(pendingAction, {
+		turnActionUi.show(turn, {
 			resetAmount: isNewTurn,
-			enabled: !isSubmittingAction,
+			enabled,
 			onSubmit: submitActionRequest,
 			onFold: () => submitActionRequest({ action: "fold" }),
 		});

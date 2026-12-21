@@ -4,8 +4,8 @@ Each table has one SQLite-backed Cloudflare Durable Object. The host browser run
 moves and publishes views. The Worker stores the latest views, credentials and action receipts. It cannot run or recover
 a game after the host loses its state.
 
-The existing frontend still connects to Deno Deploy. Keep that deployment running until the frontend has switched. This
-Worker has no HTTP polling endpoints.
+The shared table and both player views use `js/shared/multiplayer.js` to connect to `wss://poker.tehes.workers.dev`.
+Solo vs Bots and TV Poker run locally.
 
 ## Connections
 
@@ -16,8 +16,9 @@ literal `ping` and `pong` handled by Cloudflare's WebSocket Hibernation API. Sen
 1. The host sends `{"type":"create","seats":[0,3]}` on `/new`. List the stable seat indexes of 2–6 humans (0–5),
    excluding bots. The socket becomes the host. The `created` reply contains `tableId`, `hostToken` and `seats` with one
    `{seatIndex, token}` per player.
-2. Send each player only their own credential. Use the URL fragment for the future invitation link and clear it after
-   reading. Keep cards and tokens out of WebSocket URLs and query strings.
+2. Send each player only their own credential. The invitation uses `?tableId=<tableId>#token=<seatToken>`. The player
+   page moves the token from the fragment into the current history entry so a refresh keeps the seat. The host token
+   stays in memory. Keep cards and tokens out of WebSocket URLs and query strings.
 3. On `/<tableId>`, send `{"type":"join","token":"…"}`. The token determines the role and seat. Player sockets receive
    `ready` with `role: "player"`, `seatIndex` and `hostOnline`, then the current private state if one exists.
    Reconnecting hosts receive `ready` with `role: "host"`, the latest `revision`, connected seat indexes in `online` and

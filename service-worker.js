@@ -1,48 +1,10 @@
-/*
- * Offline strategy
- *
- * These projects are websites first. Offline support is an
- * optional convenience, especially for returning PWA users.
- * Full offline availability after the first visit is generally
- * not a goal.
- *
- * Precaching makes sense primarily when normal browsing is
- * unlikely to cover a complete set of resources that users
- * may reasonably expect to be available offline.
- *
- * Users should not have to deliberately visit every variation,
- * select every option, or encounter every possible outcome
- * just to make those resources available offline.
- *
- * The benefits of precaching should outweigh the additional
- * download size and maintenance cost, taking expected reuse
- * into account.
- *
- * Where possible, asset lists should be derived from existing
- * project data to avoid maintaining duplicate inventories.
- *
- * API data that requires caching belongs in a separate,
- * application-managed cache with its own refresh and
- * invalidation logic, independent of the service worker cache.
- */
-
-/* --------------------------------------------------------------------------------------------------
- * Generic Service Worker template
- * - Per project cache namespace based on PROJECT_SLUG
- * - Cleans up only this project's SW caches
- -------------------------------------------------------------------------------------------------- */
-
-/**
- * slug must follow the exact same logic used on the client:
- * - GitHub Pages (user.github.io/project/...) -> slug = the first path segment (the project folder name)
- * - All other hosts (localhost, custom domains, etc.): slug = hostname
- */
+// Keep PROJECT_SLUG in sync with js/service-worker-manager.js so both use the same cache prefix.
 function getProjectSlugFromSW() {
 	const scopeUrl = new URL(self.registration.scope);
 	const hostname = scopeUrl.hostname;
 	const pathParts = scopeUrl.pathname.split("/").filter(Boolean);
 
-	const isGitHubPages = hostname.endsWith("github.io");
+	const isGitHubPages = hostname.endsWith(".github.io");
 
 	if (isGitHubPages && pathParts.length > 0) {
 		return pathParts[0].toLowerCase();
@@ -52,7 +14,7 @@ function getProjectSlugFromSW() {
 }
 
 const PROJECT_SLUG = getProjectSlugFromSW();
-const VERSION = new URL(self.location).searchParams.get("v") || "default";
+const VERSION = "2026-12-21-v2";
 const CACHE_PREFIX = `${PROJECT_SLUG}-cache-`;
 const CACHE_NAME = `${CACHE_PREFIX}${VERSION}`;
 
@@ -79,10 +41,11 @@ const CORE_ASSETS = [
 	"./js/playerProfile.js",
 	"./js/remoteTable.js",
 	"./js/singleView.js",
-	"./js/serviceWorkerRegistration.js",
+	"./js/service-worker-manager.js",
 	"./js/qr-creator.js",
 	"./js/shared/actionModel.js",
 	"./js/shared/humanTurnController.js",
+	"./js/shared/multiplayer.js",
 	"./js/shared/playerProfileView.js",
 	"./js/shared/sound.js",
 	"./js/shared/syncViewModel.js",
@@ -107,10 +70,10 @@ const CORE_ASSETS = [
 ];
 
 self.addEventListener("install", (event) => {
-	self.skipWaiting();
-	event.waitUntil(
-		caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)),
-	);
+	event.waitUntil(self.skipWaiting());
+	// Revalidate even long-lived HTTP cache entries when populating a new offline cache.
+	const requests = CORE_ASSETS.map((path) => new Request(path, { cache: "no-cache" }));
+	event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(requests)));
 });
 
 self.addEventListener("message", (event) => {
@@ -121,7 +84,9 @@ self.addEventListener("message", (event) => {
 
 // Example: cache-first / stale-while-revalidate for GET requests
 self.addEventListener("fetch", (event) => {
-	if (event.request.method !== "GET") return;
+	if (event.request.method !== "GET") {
+		return;
+	}
 
 	const requestUrl = new URL(event.request.url);
 
@@ -130,8 +95,8 @@ self.addEventListener("fetch", (event) => {
 	}
 
 	// Static pages in this scope read query parameters only on the client.
-	const isStaticHtmlNavigation = event.request.mode === "navigate" &&
-		requestUrl.href.startsWith(self.registration.scope) &&
+	const inScope = requestUrl.href.startsWith(self.registration.scope);
+	const isStaticHtmlNavigation = event.request.mode === "navigate" && inScope &&
 		(requestUrl.pathname.endsWith("/") || /\.html?$/i.test(requestUrl.pathname));
 	const cacheKey = isStaticHtmlNavigation ? requestUrl.origin + requestUrl.pathname : event.request;
 
@@ -139,23 +104,20 @@ self.addEventListener("fetch", (event) => {
 		caches.open(CACHE_NAME).then(async (cache) => {
 			const cached = await cache.match(cacheKey);
 
-			const fetchPromise = fetch(event.request)
-				.then((networkResponse) => {
-					if (!networkResponse) {
-						return networkResponse;
+			// A new SW cache can still receive old app files from the browser's HTTP cache.
+			const revalidate = !cached && inScope && event.request.destination !== "" &&
+				event.request.cache === "default";
+			const fetchPromise = fetch(event.request, revalidate ? { cache: "no-cache" } : undefined);
+
+			event.waitUntil(
+				fetchPromise.then((response) => {
+					if (response.ok || response.type === "opaque") {
+						return cache.put(cacheKey, response.clone());
 					}
-
-					const isOk = networkResponse.ok;
-					const isOpaque = networkResponse.type === "opaque";
-
-					// Cache normal 200 OK responses and opaque cross origin responses (e.g. Google Fonts)
-					if (isOk || isOpaque) {
-						cache.put(cacheKey, networkResponse.clone());
-					}
-
-					return networkResponse;
-				})
-				.catch(() => cached || Promise.reject());
+				}).catch((error) => {
+					console.warn("Service Worker cache refresh failed:", error);
+				}),
+			);
 
 			return cached || fetchPromise;
 		}),
@@ -172,16 +134,22 @@ self.addEventListener("activate", (event) => {
 					names
 						.filter((name) => {
 							// only caches of this project
-							if (!name.startsWith(CACHE_PREFIX)) return false;
+							if (!name.startsWith(CACHE_PREFIX)) {
+								return false;
+							}
 							// keep current cache
-							if (name === CACHE_NAME) return false;
+							if (name === CACHE_NAME) {
+								return false;
+							}
 							// never touch data caches like "<slug>-data-cache"
-							if (name.includes("-data-cache")) return false;
+							if (name.includes("-data-cache")) {
+								return false;
+							}
 							return true;
 						})
 						.map((name) => caches.delete(name)),
 				)
 			),
 	);
-	self.clients.claim();
+	event.waitUntil(self.clients.claim());
 });

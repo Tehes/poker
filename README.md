@@ -52,7 +52,7 @@ Commercial use, paid hosting, resale, and misleading rebranding are not allowed 
 - **Responsive Design**: Optimized for tablets, phones, and desktops.
 - **Smart Bet Slider**: The bet slider highlights invalid amounts in red while dragging and snaps to
   the minimum legal raise when released.
-- **Fast & Offline-Ready**: Loads fast and works offline once cached.
+- **Offline play** – Solo vs Bots and TV Poker work offline once cached.
 - **Built‑in Bots**: Empty player slots are automatically filled with bots.
 - **Fast Forward for Bot-Only Hands**: When no human can act in the current hand, a Fast Forward
   button lets you speed through the remaining bot action. If no humans have chips left after that,
@@ -115,8 +115,8 @@ The shared table can run offline after the first complete load on the host devic
   are loaded and cached on demand.
 - **Updates** – A new version is fetched and activated in the background; refreshing the page loads
   the updated assets.
-- **QR Fallback** – If the companion page can load but the sync server is unreachable, it shows the
-  cards embedded in the QR code. Players act on the shared table.
+- **Multiplayer** – Private cards and remote actions require a connection. QR codes and links
+  contain a seat token and no cards. The shared table can still process actions while offline.
 
 ---
 
@@ -128,7 +128,7 @@ The shared table can run offline after the first complete load on the host devic
 - **Deno batch runners** – browserless engine batches for fast bot/engine validation, plus browser
   speedmode batches for end-to-end integration checks
 - **Service Worker caching** – supports offline play after the first load
-- **Optional Deno backend sync** – keeps multiplayer companion views and remote actions in sync
+- **Cloudflare Workers and Durable Objects** – relay multiplayer updates and actions over WebSockets
 - **qr-creator** – QR code generation for device joining
 - **pokersolver** – hand evaluation at showdown
 
@@ -139,17 +139,20 @@ The shared table can run offline after the first complete load on the host devic
 Backend sync is used only in multiplayer games that start with at least 2 human players.
 
 - **Solo and spectator games stay local** and keep a clean URL without `tableId`.
-- **Solo saves are local-only**: unfinished Solo vs Bots games are stored in the browser on
-  the shared device; multiplayer sync does not create persistent cloud sessions.
+- **The host browser runs the game** and saves unfinished Solo vs Bots games locally. For multiplayer,
+  a Durable Object holds the latest public and private views, seat credentials and action receipts.
+  It expires after 24 hours without a new state or action. Closing the host ends play.
 - **Human seats expose two entry points**: a QR code for the companion view (`hole-cards.html`) and
   a direct link for the full remote table (`remoteTable.html`).
-- **Both views stay connected to the same seat** and can be switched at any time.
+- **Both views use the same seat**. Switching views or reloading reconnects the player.
+  Opening the seat on another device disconnects the previous one.
 - **Connection status on the shared table** – Opening either player view and syncing successfully
-  replaces the seat's QR code and link with a green `Active` badge. After about 15 seconds without
-  a check-in, the badge turns yellow and shows the elapsed time, such as `24s` or `2m`. Tap the
+  replaces the seat's QR code and link with a green `Active` badge. About 15 seconds after a
+  disconnect, the badge turns yellow and shows the elapsed time, such as `24s` or `2m`. Tap the
   yellow badge to show the links again, including after a fold. A seat that has yet to connect
   keeps its QR code and link after a fold. The status badge and join links clear at showdown.
-- **Player actions from joined devices** are relayed back to the shared table.
+- **Only the active seat receives the current turn**. The host checks each action and sends its
+  decision with the updated table. A unique action ID prevents a lost confirmation from doubling a bet.
 
 ---
 
@@ -278,7 +281,7 @@ During play, each bot makes its decision using its own cards and what it can obs
 - Saved games and player profiles are local to the same browser/device and apply only to Solo vs
   Bots games. Profiles retain ten recent results plus career totals. Clearing browser data removes
   the saved games and profile.
-- Remote table links are trust-based. Anyone with a seat link can open that seat's view.
+- Keep seat links private. Anyone with the link can see that player’s cards and act for them.
 - The blind progression (formula-based increase every 6 hands) is not customizable.
 
 ---

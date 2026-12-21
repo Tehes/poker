@@ -2,12 +2,8 @@
 MODULE BOUNDARY: Shared Sync View Model
 ================================================================================================== */
 
-// CURRENT STATE: Shared sync schema and projection helpers for host, seat, and backend code.
-// TARGET STATE: Remain the single source of truth for synchronized payload shape, versioning, and
-// public versus private seat projections.
-// PUT HERE: Payload versioning, projection lookup, and shape helpers shared by table, seat, and
-// backend code.
-// DO NOT PUT HERE: Fetching, rendering, polling, or poker-flow decisions.
+// The host builds the public table and private human seats separately. The Worker
+// forwards each player only their own seat and, when applicable, their turn.
 
 import {
 	areHoleCardsFaceUp,
@@ -15,39 +11,6 @@ import {
 	getPlayerHandStrengthLabel,
 	isAllInRunout,
 } from "../gameEngine.js";
-
-export const SYNC_VIEW_SCHEMA_VERSION = 7;
-
-export function getTableView(payload) {
-	return payload?.table ?? null;
-}
-
-export function getSeatView(payload) {
-	return payload?.seat ?? null;
-}
-
-export function findSeatView(view, seatIndex) {
-	if (!view || !Array.isArray(view.seatViews)) {
-		return null;
-	}
-	return view.seatViews.find((seat) => seat.seatIndex === seatIndex) ?? null;
-}
-
-// The backend stores the full synchronized view and answers with one seat-specific projection.
-export function createSeatSyncPayload(record, seatIndex) {
-	const seat = findSeatView(record?.view, seatIndex);
-	if (!seat || !record?.view?.table) {
-		return null;
-	}
-
-	return {
-		table: record.view.table,
-		seat,
-		version: record.version,
-		updatedAt: record.updatedAt,
-		schemaVersion: record.schemaVersion ?? SYNC_VIEW_SCHEMA_VERSION,
-	};
-}
 
 export function getLivePlayerActionState(actionState, now = Date.now()) {
 	if (!actionState?.name || !Number.isFinite(actionState.labelUntil)) {
@@ -172,7 +135,7 @@ export function buildPublicPlayerView(player, communityCards, gameState, now = D
 	};
 }
 
-export function buildSeatView(player, communityCards, gameState) {
+function buildSeatView(player, communityCards, gameState) {
 	return {
 		seatIndex: player.seatIndex,
 		seatSlot: player.seatSlot,
@@ -207,8 +170,10 @@ export function buildSyncView(gameState, notifications = [], now = Date.now()) {
 				buildPublicPlayerView(player, communityCards, gameState, now)
 			),
 			chipTransfer: buildPublicChipTransferState(gameState),
-			pendingAction: gameState.pendingAction ? { ...gameState.pendingAction } : null,
 		},
-		seatViews: players.map((player) => buildSeatView(player, communityCards, gameState)),
+		seats: players.filter((player) => !player.isBot).map((player) =>
+			buildSeatView(player, communityCards, gameState)
+		),
+		turn: gameState.pendingAction ? { ...gameState.pendingAction } : null,
 	};
 }
