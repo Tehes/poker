@@ -7,7 +7,7 @@ function assertEquals(actual, expected) {
 	}
 }
 
-const tableId = "00000000-0000-4000-8000-000000000001";
+const tableId = "123456";
 const turn = { seatIndex: 2, turnToken: "first" };
 
 Deno.test("the host publishes only human seats and keeps the turn out of the public table", () => {
@@ -99,6 +99,7 @@ Deno.test("host reconnect confirms a lost result without applying the bet twice"
 		globalThis.dispatchEvent(new Event("online"));
 		const second = sockets[1];
 		second.onopen();
+		assertEquals(new URL(second.url).pathname, `/${tableId}`);
 		assertEquals(second.sent[0], { type: "join", token: "host" });
 		second.receive({ type: "ready", revision: 1, pending: action, online: [2] });
 		await Promise.resolve();
@@ -107,6 +108,28 @@ Deno.test("host reconnect confirms a lost result without applying the bet twice"
 		host.publish();
 		await Promise.resolve();
 		assertEquals(second.sent[2].result, undefined);
+	}));
+
+Deno.test("player links reject malformed codes and still connect to existing UUID tables", () =>
+	withSockets((sockets) => {
+		const previousLocation = globalThis.location;
+		globalThis.location = new URL("https://tehes.github.io/poker/remoteTable.html");
+		globalThis.history = { state: { seatToken: "secret" } };
+		try {
+			const options = { switchLink: { href: "hole-cards.html" }, onDisconnect: () => {} };
+			for (const invalid of ["012345", "12345", "1234567", "12345a"]) {
+				location.searchParams.set("tableId", invalid);
+				assertEquals(connectPlayer(options), null);
+			}
+			const originalId = "00000000-0000-4000-8000-000000000001";
+			location.searchParams.set("tableId", originalId);
+			connectPlayer(options);
+			assertEquals(sockets.length, 1);
+			assertEquals(new URL(sockets[0].url).pathname, `/${originalId}`);
+		} finally {
+			globalThis.location = previousLocation;
+			delete globalThis.history;
+		}
 	}));
 
 Deno.test("player retries only an unconfirmed action for the same turn and stops after replacement", () =>
@@ -130,9 +153,11 @@ Deno.test("player retries only an unconfirmed action for the same turn and stops
 			});
 			assertEquals(location.hash, "");
 			assertEquals(location.search, `?tableId=${tableId}`);
+			assertEquals(new URL(link.href).search, location.search);
 			assertEquals(new URL(link.href).hash, "#token=secret");
 			const first = sockets[0];
 			first.onopen();
+			assertEquals(new URL(first.url).pathname, `/${tableId}`);
 			assertEquals(first.sent[0], { type: "join", token: "secret" });
 			assertEquals(first.url.includes("secret"), false);
 			first.receive({ type: "ready", hostOnline: true });

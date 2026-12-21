@@ -5,7 +5,7 @@ WebSocket transport for the shared table and both player views
 const ENDPOINT = "wss://poker.tehes.workers.dev";
 const HEARTBEAT_INTERVAL = 25000;
 const RESPONSE_TIMEOUT = 12000;
-const TABLE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TABLE_ID = /^(?:[1-9]\d{5}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 function connect({ session, seats, onMessage, onDisconnect }) {
 	let socket = null;
