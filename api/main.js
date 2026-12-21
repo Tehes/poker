@@ -1,299 +1,414 @@
-const kv = await Deno.openKv();
+import { DurableObject } from "cloudflare:workers";
 
-const SYNC_VIEW_SCHEMA_VERSION = 7;
-const primaryOrigin = "https://tehes.github.io";
-const devOrigin = "http://127.0.0.1:5500";
-const STATE_TTL = 86_400_000;
-const ACTION_TTL = 120_000;
-const allowedActionNames = new Set(["fold", "check", "call", "raise", "allin"]);
-const allowedOrigins = new Set([
-	primaryOrigin,
-	devOrigin,
-]);
-const baseCorsHeaders = {
-	"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-	"Access-Control-Allow-Headers": "Content-Type",
-	"Vary": "Origin",
+const origins = new Set(["https://tehes.github.io", "http://127.0.0.1:5500", "http://localhost:5500"]);
+const tablePath = /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const lifetime = 24 * 60 * 60 * 1000;
+const joinTimeout = 60_000;
+const maxSeats = 6;
+const actions = new Set(["fold", "check", "call", "raise", "allin"]);
+
+/* --------------------------------------------------------------------------------------------------
+Request routing
+---------------------------------------------------------------------------------------------------*/
+
+export default {
+	fetch(request, env) {
+		const url = new URL(request.url);
+		const origin = request.headers.get("Origin");
+		if (!origins.has(origin)) {
+			return new Response(null, { status: 403 });
+		}
+		if (request.method !== "GET") {
+			return new Response(null, { status: 405 });
+		}
+		if (url.pathname === "/health") {
+			return Response.json({ ok: true }, {
+				headers: { "Access-Control-Allow-Origin": origin, "Vary": "Origin", "Cache-Control": "no-store" },
+			});
+		}
+		const create = url.pathname === "/new";
+		if (!create && !tablePath.test(url.pathname)) {
+			return new Response(null, { status: 404 });
+		}
+		if (url.search || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+			return new Response(null, { status: 400 });
+		}
+
+		const tableId = create ? crypto.randomUUID() : url.pathname.slice(1);
+		const headers = new Headers(request.headers);
+		headers.set("X-Table-Id", tableId);
+		return env.TABLES.getByName(tableId).fetch(new Request(request, { headers }));
+	},
 };
 
-// This file is the Deno Deploy entry point.
-// Keep the small seat-projection helpers local here instead of importing browser modules, so
-// the backend remains deployable as a standalone Deno entry and does not depend on GitHub Pages.
-function withCors(origin, headers = {}) {
-	const corsHeaders = { ...baseCorsHeaders };
-	if (origin && allowedOrigins.has(origin)) {
-		corsHeaders["Access-Control-Allow-Origin"] = origin;
-	}
-	return { ...corsHeaders, ...headers };
+/* --------------------------------------------------------------------------------------------------
+Host snapshots and private player views
+---------------------------------------------------------------------------------------------------*/
+
+function validId(value) {
+	return typeof value === "string" && value.length > 0 && value.length <= 64;
 }
 
-function jsonResponse(body, origin, status = 200) {
-	return new Response(JSON.stringify(body), {
-		status,
-		headers: withCors(origin, {
-			"Content-Type": "application/json",
-			"Cache-Control": "no-store",
-		}),
-	});
-}
-
-function textResponse(body, status, origin) {
-	return new Response(body, {
-		status,
-		headers: withCors(origin, { "Cache-Control": "no-store" }),
-	});
-}
-
-function emptyResponse(origin, status = 204) {
-	return new Response(null, {
-		status,
-		headers: withCors(origin, { "Cache-Control": "no-store" }),
-	});
-}
-
-function parseInteger(value) {
-	if (value === null || value === undefined || value === "") {
+function createTable(seats) {
+	if (
+		!Array.isArray(seats) || seats.length < 2 || seats.length > maxSeats ||
+		new Set(seats).size !== seats.length ||
+		seats.some((seat) => !Number.isInteger(seat) || seat < 0 || seat >= maxSeats)
+	) {
 		return null;
 	}
-	const parsed = Number.parseInt(value, 10);
-	return Number.isNaN(parsed) ? null : parsed;
-}
-
-function getTableKey(tableId) {
-	return ["table", tableId];
-}
-
-function getActionKey(tableId) {
-	return ["action", tableId];
-}
-
-function findSeatView(view, seatIndex) {
-	if (!view || !Array.isArray(view.seatViews)) {
-		return null;
-	}
-	return view.seatViews.find((seat) => seat.seatIndex === seatIndex) ?? null;
-}
-
-function createSeatSyncPayload(record, seatIndex) {
-	const seat = findSeatView(record?.view, seatIndex);
-	if (!seat || !record?.view?.table) {
-		return null;
-	}
-
 	return {
-		table: record.view.table,
-		seat,
-		version: record.version,
-		updatedAt: record.updatedAt,
-		schemaVersion: record.schemaVersion ?? SYNC_VIEW_SCHEMA_VERSION,
+		hostToken: crypto.randomUUID(),
+		seats: seats.map((seatIndex) => ({ seatIndex, token: crypto.randomUUID() })),
+		revision: 0,
+		view: null,
+		turn: null,
+		pending: null,
 	};
 }
 
-async function getState(tableId) {
-	const entry = await kv.get(getTableKey(tableId));
-	return entry.value ?? null;
-}
-
-async function saveState(tableId, payload) {
-	const current = await getState(tableId);
-	const version = (current?.version ?? 0) + 1;
-	const record = {
-		// The backend persists the already-prepared view model.
-		// The table is the canonical computation source; this endpoint only stores and projects it.
-		view: payload.view,
-		updatedAt: new Date().toISOString(),
-		version,
-		schemaVersion: SYNC_VIEW_SCHEMA_VERSION,
+function publicPlayer(player) {
+	return {
+		seatIndex: player.seatIndex,
+		seatSlot: player.seatSlot,
+		name: player.name,
+		chips: player.chips,
+		roundBet: player.roundBet,
+		folded: player.folded,
+		allIn: player.allIn,
+		dealer: player.dealer,
+		smallBlind: player.smallBlind,
+		bigBlind: player.bigBlind,
+		publicHoleCards: player.publicHoleCards,
+		handStrengthLabel: player.handStrengthLabel,
+		showWinProbability: player.showWinProbability,
+		winProbability: player.showWinProbability ? player.winProbability : null,
+		winner: player.winner,
+		actionState: player.actionState,
+		winnerReaction: player.winnerReaction,
 	};
-	await kv.set(getTableKey(tableId), record, { expireIn: STATE_TTL });
-	return record;
 }
 
-async function savePendingAction(tableId, actionRequest) {
-	const record = {
-		seatIndex: actionRequest.seatIndex,
-		turnToken: actionRequest.turnToken,
-		action: actionRequest.action,
-		amount: actionRequest.amount ?? null,
-		createdAt: new Date().toISOString(),
+function applySnapshot(table, message) {
+	const { revision, table: view, seats, turn, result } = message;
+	if (!Number.isSafeInteger(revision) || revision <= table.revision) {
+		return "stale-state";
+	}
+	if (
+		!Array.isArray(view?.playersPublic) || view.playersPublic.length > maxSeats ||
+		view.playersPublic.some((player) => !Number.isInteger(player?.seatIndex)) ||
+		!Array.isArray(seats) || seats.length > table.seats.length ||
+		seats.some((seat) => !table.seats.some((known) => known.seatIndex === seat?.seatIndex)) ||
+		new Set(seats.map((seat) => seat.seatIndex)).size !== seats.length
+	) {
+		return "invalid-state";
+	}
+	if (
+		turn !== null && (
+			!validId(turn?.turnToken) || turn.seatIndex !== view.activeSeatIndex ||
+			!seats.some((seat) => seat.seatIndex === turn.seatIndex) ||
+			(turn.turnToken === table.turn?.turnToken && turn.seatIndex !== table.turn.seatIndex)
+		)
+	) {
+		return "invalid-turn";
+	}
+
+	// Commit the host's decision and the resulting state in the same storage write.
+	const pending = table.pending;
+	const sameTurn = pending && turn?.turnToken === pending.turnToken;
+	if (
+		result !== undefined && (
+			!pending || result?.id !== pending.id || result.turnToken !== pending.turnToken ||
+			typeof result.accepted !== "boolean" || sameTurn
+		)
+	) {
+		return "invalid-result";
+	}
+	if (pending && !sameTurn) {
+		const seat = table.seats.find((seat) => seat.seatIndex === pending.seatIndex);
+		seat.receipt.status = result?.accepted ? "accepted" : "rejected";
+		table.pending = null;
+	}
+
+	// The browser owns the deck and decides when a card becomes public.
+	table.view = {
+		phase: view.phase,
+		pot: view.pot,
+		activeSeatIndex: view.activeSeatIndex,
+		communityCards: view.communityCards,
+		notifications: view.notifications,
+		chipTransfer: view.chipTransfer,
+		playersPublic: view.playersPublic.map(publicPlayer),
 	};
-	await kv.set(getActionKey(tableId), record, { expireIn: ACTION_TTL });
-	return record;
+	for (const seat of table.seats) {
+		seat.view = seats.find((item) => item.seatIndex === seat.seatIndex) ?? null;
+	}
+	table.revision = revision;
+	table.turn = turn;
+	return null;
 }
 
-async function consumePendingAction(tableId, turnToken) {
-	const key = getActionKey(tableId);
-	const entry = await kv.get(key);
-	const record = entry.value ?? null;
-	if (!record) {
-		return null;
-	}
-	if (record.turnToken !== turnToken) {
-		await kv.delete(key);
-		return null;
-	}
-	await kv.delete(key);
-	return record;
+function sendState(socket, table, seat) {
+	socket.send(JSON.stringify({
+		type: "state",
+		revision: table.revision,
+		table: table.view,
+		seat: seat.view,
+		turn: table.turn?.seatIndex === seat.seatIndex ? table.turn : null,
+		receipt: seat.receipt ?? null,
+	}));
 }
 
-async function handlePostState(request, origin) {
-	let data;
-	try {
-		data = await request.json();
-	} catch {
-		return textResponse("Invalid JSON", 400, origin);
+/* --------------------------------------------------------------------------------------------------
+Table and WebSocket lifecycle
+---------------------------------------------------------------------------------------------------*/
+
+export class Table extends DurableObject {
+	constructor(ctx, env) {
+		super(ctx, env);
+		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 	}
 
-	const view = data?.view;
-	if (!view || !view.table || !Array.isArray(view.seatViews)) {
-		return textResponse("Missing view", 400, origin);
-	}
-
-	const tableId = data.tableId || "default";
-	const record = await saveState(tableId, { view });
-	return jsonResponse({
-		ok: true,
-		version: record.version,
-		updatedAt: record.updatedAt,
-		schemaVersion: record.schemaVersion,
-	}, origin);
-}
-
-async function handleGetState(url, origin) {
-	const tableId = url.searchParams.get("tableId") || "default";
-	if (url.searchParams.get("view") === "presence") {
-		const lastSeen = {};
-		for await (const { key, value } of kv.list({ prefix: ["presence", tableId] })) {
-			lastSeen[key[2]] = value;
+	async fetch(request) {
+		const create = new URL(request.url).pathname === "/new";
+		const table = this.ctx.storage.kv.get("table");
+		if (!create && (!table || table.expires <= Date.now())) {
+			return new Response(null, { status: 404 });
 		}
-		return jsonResponse({ lastSeen, now: Date.now() }, origin);
+		const [client, socket] = Object.values(new WebSocketPair());
+		this.ctx.acceptWebSocket(socket);
+		socket.serializeAttachment({
+			create,
+			tableId: request.headers.get("X-Table-Id"),
+			deadline: Date.now() + joinTimeout,
+		});
+		await this.scheduleCleanup(table);
+		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	const seatIndex = parseInteger(url.searchParams.get("seatIndex"));
-	const sinceParam = url.searchParams.get("sinceVersion");
-	const sinceVersion = sinceParam ? Number.parseInt(sinceParam, 10) : 0;
-
-	if (seatIndex === null) {
-		return textResponse("Missing seatIndex", 400, origin);
+	connections() {
+		const online = new Map();
+		for (const socket of this.ctx.getWebSockets()) {
+			const { id } = socket.deserializeAttachment();
+			if (id !== undefined && socket.readyState === WebSocket.OPEN) {
+				online.set(id, socket);
+			}
+		}
+		return online;
 	}
 
-	const record = await getState(tableId);
-	if (!record) {
-		return textResponse("Not found", 404, origin);
+	presence(id) {
+		const online = this.connections();
+		const host = online.get("host");
+		online.delete("host");
+		if (id === "host") {
+			for (const socket of online.values()) {
+				socket.send(JSON.stringify({ type: "presence", hostOnline: Boolean(host) }));
+			}
+		} else if (host) {
+			host.send(JSON.stringify({ type: "presence", online: [...online.keys()] }));
+		}
 	}
 
-	// The single view never receives the full synchronized table state.
-	// It only gets its own seat projection plus the public table projection.
-	const payload = createSeatSyncPayload(record, seatIndex);
-	if (!payload) {
-		return textResponse("Seat not found", 404, origin);
+	join(socket, attachment, message, table) {
+		if (!attachment.deadline || attachment.deadline <= Date.now()) {
+			socket.close(4000, "Session expired");
+			return;
+		}
+		if (attachment.create) {
+			const created = message.type === "create" && createTable(message.seats);
+			if (table || !created) {
+				socket.close(4000, "Invalid table");
+				return;
+			}
+			created.expires = Date.now() + lifetime;
+			this.ctx.storage.kv.put("table", created);
+			socket.serializeAttachment({ id: "host" });
+			socket.send(JSON.stringify({
+				type: "created",
+				tableId: attachment.tableId,
+				hostToken: created.hostToken,
+				seats: created.seats,
+			}));
+			return;
+		}
+		if (!table || table.expires <= Date.now() || message.type !== "join") {
+			socket.close(4000, "Table unavailable");
+			return;
+		}
+
+		const seat = table.seats.find((item) => item.token === message.token);
+		const id = message.token === table.hostToken ? "host" : seat?.seatIndex;
+		if (id === undefined) {
+			socket.close(4000, "Invalid token");
+			return;
+		}
+		const online = this.connections();
+		const previous = online.get(id);
+		if (previous) {
+			previous.serializeAttachment({});
+			previous.close(4001, "Connected elsewhere");
+		}
+		socket.serializeAttachment({ id });
+		if (id === "host") {
+			online.delete("host");
+			socket.send(JSON.stringify({
+				type: "ready",
+				role: "host",
+				online: [...online.keys()],
+				revision: table.revision,
+				pending: table.pending,
+			}));
+		} else {
+			socket.send(JSON.stringify({
+				type: "ready",
+				role: "player",
+				seatIndex: id,
+				hostOnline: online.has("host"),
+			}));
+			if (table.view) {
+				sendState(socket, table, seat);
+			}
+		}
+		this.presence(id);
 	}
-	if (url.searchParams.get("heartbeat") === "1") {
+
+	submitAction(socket, table, seatIndex, message) {
+		const { id, turnToken, action, amount } = message;
+		const seat = table.seats.find((item) => item.seatIndex === seatIndex);
+		if (
+			!validId(id) || !validId(turnToken) || !actions.has(action) ||
+			(action === "raise" && (!Number.isSafeInteger(amount) || amount <= 0))
+		) {
+			return "invalid-action";
+		}
+		if (seat.receipt?.id === id && seat.receipt.turnToken === turnToken) {
+			socket.send(JSON.stringify({ type: "receipt", ...seat.receipt }));
+			return;
+		}
+		if (table.turn?.seatIndex !== seatIndex || table.turn.turnToken !== turnToken) {
+			return "stale-turn";
+		}
+		if (table.pending) {
+			return "action-pending";
+		}
+		const host = this.connections().get("host");
+		if (!host) {
+			return "host-offline";
+		}
+
+		table.pending = { id, turnToken, seatIndex, action, amount: action === "raise" ? amount : null };
+		seat.receipt = { id, turnToken, status: "pending" };
+		table.expires = Date.now() + lifetime;
+		this.ctx.storage.kv.put("table", table);
+		host.send(JSON.stringify({ type: "action", ...table.pending }));
+		socket.send(JSON.stringify({ type: "receipt", ...seat.receipt }));
+	}
+
+	webSocketMessage(socket, message) {
+		const attachment = socket.deserializeAttachment();
+		const { id } = attachment;
+		const limit = id === "host" ? 64 * 1024 : 1024;
+		if (typeof message !== "string" || message.length > limit) {
+			socket.close(4000, "Invalid message");
+			return;
+		}
+		let data;
 		try {
-			await kv.set(["presence", tableId, seatIndex], Date.now(), { expireIn: STATE_TTL });
+			data = JSON.parse(message);
 		} catch (error) {
-			console.warn("Presence update failed", error);
+			console.warn("Invalid WebSocket JSON", error.name);
+		}
+		if (typeof data?.type !== "string") {
+			socket.close(4000, "Invalid message");
+			return;
+		}
+
+		const table = this.ctx.storage.kv.get("table");
+		if (id === undefined) {
+			return this.join(socket, attachment, data, table);
+		}
+		if (!table || table.expires <= Date.now()) {
+			socket.close(4000, "Table expired");
+			return;
+		}
+		let error;
+		if (id === "host" && data.type === "state") {
+			error = applySnapshot(table, data);
+			if (!error) {
+				table.expires = Date.now() + lifetime;
+				this.ctx.storage.kv.put("table", table);
+				const online = this.connections();
+				for (const seat of table.seats) {
+					const player = online.get(seat.seatIndex);
+					if (player) {
+						sendState(player, table, seat);
+					}
+				}
+			}
+		} else if (id === "host" && data.type === "end") {
+			return this.end();
+		} else if (id !== "host" && data.type === "action") {
+			error = this.submitAction(socket, table, id, data);
+		} else {
+			error = "forbidden";
+		}
+		if (error) {
+			socket.send(JSON.stringify({ type: "error", code: error }));
 		}
 	}
-	if (!Number.isNaN(sinceVersion) && record.version <= sinceVersion) {
-		return emptyResponse(origin);
-	}
-	return jsonResponse(payload, origin);
-}
 
-async function handlePostAction(request, origin) {
-	let data;
-	try {
-		data = await request.json();
-	} catch {
-		return textResponse("Invalid JSON", 400, origin);
-	}
-
-	const tableId = data?.tableId || "default";
-	const seatIndex = parseInteger(data?.seatIndex);
-	const turnToken = typeof data?.turnToken === "string" ? data.turnToken.trim() : "";
-	const action = typeof data?.action === "string" ? data.action.trim().toLowerCase() : "";
-	const amount = parseInteger(data?.amount);
-
-	if (seatIndex === null) {
-		return textResponse("Missing seatIndex", 400, origin);
-	}
-	if (!turnToken) {
-		return textResponse("Missing turnToken", 400, origin);
-	}
-	if (!allowedActionNames.has(action)) {
-		return textResponse("Invalid action", 400, origin);
-	}
-	if (action === "raise" && amount === null) {
-		return textResponse("Missing amount", 400, origin);
-	}
-
-	await savePendingAction(tableId, {
-		seatIndex,
-		turnToken,
-		action,
-		amount,
-	});
-	return jsonResponse({ ok: true }, origin);
-}
-
-async function handleGetAction(url, origin) {
-	const tableId = url.searchParams.get("tableId") || "default";
-	const turnToken = url.searchParams.get("turnToken")?.trim() || "";
-	if (!turnToken) {
-		return textResponse("Missing turnToken", 400, origin);
-	}
-
-	const record = await consumePendingAction(tableId, turnToken);
-	if (!record) {
-		return emptyResponse(origin);
-	}
-	return jsonResponse(record, origin);
-}
-
-function handleOptions(origin) {
-	return emptyResponse(origin);
-}
-
-function routeRequest(request) {
-	const url = new URL(request.url);
-	if (url.pathname !== "/state" && url.pathname !== "/action") {
-		return textResponse("Not found", 404, request.headers.get("origin"));
-	}
-
-	const origin = request.headers.get("origin");
-	if (origin !== null && !allowedOrigins.has(origin)) {
-		return textResponse("Forbidden", 403, origin);
-	}
-
-	if (request.method === "OPTIONS") {
-		return handleOptions(origin);
-	}
-
-	if (url.pathname === "/state") {
-		if (request.method === "GET") {
-			return handleGetState(url, origin);
+	disconnect(socket) {
+		const { id } = socket.deserializeAttachment();
+		if (id !== undefined) {
+			socket.serializeAttachment({});
+			this.presence(id);
 		}
-		if (request.method === "POST") {
-			return handlePostState(request, origin);
+	}
+
+	webSocketClose(socket) {
+		this.disconnect(socket);
+		if (socket.readyState === WebSocket.CLOSING) {
+			socket.close(1000);
 		}
-		return textResponse("Method not allowed", 405, origin);
 	}
 
-	if (request.method === "GET") {
-		return handleGetAction(url, origin);
+	webSocketError(socket) {
+		this.disconnect(socket);
+		socket.close(1011, "Connection interrupted");
 	}
-	if (request.method === "POST") {
-		return handlePostAction(request, origin);
+
+	// A single alarm covers both abandoned handshakes and the table's idle timeout.
+	scheduleCleanup(table) {
+		let next = table?.expires ?? Infinity;
+		for (const socket of this.ctx.getWebSockets()) {
+			const { deadline } = socket.deserializeAttachment();
+			if (deadline) {
+				if (deadline <= Date.now()) {
+					socket.close(4000, "Join expired");
+				} else {
+					next = Math.min(next, deadline);
+				}
+			}
+		}
+		if (Number.isFinite(next)) {
+			return this.ctx.storage.setAlarm(next);
+		}
 	}
-	return textResponse("Method not allowed", 405, origin);
+
+	alarm() {
+		const table = this.ctx.storage.kv.get("table");
+		if (table && table.expires <= Date.now()) {
+			return this.end();
+		}
+		return this.scheduleCleanup(table);
+	}
+
+	end() {
+		for (const socket of this.ctx.getWebSockets()) {
+			socket.serializeAttachment({});
+			socket.close(4000, "Table closed");
+		}
+		return this.ctx.storage.deleteAll();
+	}
 }
-
-Deno.serve(async (request) => {
-	try {
-		return await routeRequest(request);
-	} catch (error) {
-		console.error("Unexpected error", error);
-		return textResponse("Internal error", 500, request.headers.get("origin"));
-	}
-});

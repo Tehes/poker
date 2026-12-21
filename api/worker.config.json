@@ -1,0 +1,19 @@
+{
+	"name": "poker",
+	"compatibilityDate": "2026-12-21",
+	"workersDev": true,
+	"previewUrls": false,
+	"env": {
+		"TABLES": { "type": "durable-object", "worker": "poker", "exportName": "Table" }
+	},
+	"exports": {
+		"Table": { "type": "durable-object", "storage": "sqlite" }
+	},
+	"manifest": {
+		"type": "complete",
+		"mainModule": "api/main.js",
+		"modules": {
+			"api/main.js": { "type": "esm" }
+		}
+	}
+}
