@@ -13,6 +13,10 @@ Use `wss://<worker>/new` to create a table and `wss://<worker>/<tableId>` to rec
 accepts `https://tehes.github.io`, `http://127.0.0.1:5500` and `http://localhost:5500`. Use JSON text frames, except for
 literal `ping` and `pong` handled by Cloudflare's WebSocket Hibernation API. Send the first frame within 60 seconds.
 
+New table IDs are six-digit strings from `100000` to `999999`. A pending host connection already reserves its ID.
+If the ID is taken, the Worker tries another one before upgrading the connection. After five collisions it returns
+HTTP 503 and the host's normal reconnect logic retries `/new`. Existing UUID tables remain reachable until they expire.
+
 1. The host sends `{"type":"create","seats":[0,3]}` on `/new`. List the stable seat indexes of 2–6 humans (0–5),
    excluding bots. The socket becomes the host. The `created` reply contains `tableId`, `hostToken` and `seats` with one
    `{seatIndex, token}` per player.
@@ -90,8 +94,12 @@ local SQLite data. Run from the repository root.
 
 ```sh
 workerd="$(dirname "$(command -v cf)")/../lib/node_modules/cf/node_modules/.bin/workerd"
+"$workerd" test -d storage="$(mktemp -d)" api/local.capnp
 "$workerd" serve -d storage="$(mktemp -d)" api/local.capnp
 ```
+
+The local test forces collisions with a pending host and active tables, then exhausts the retry limit.
+Only the test handler in `api/local.js` controls the random draws. It is excluded from deployment.
 
 In a second terminal run the integration tests. The optional `--idle` case takes about a minute.
 

@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 
 const origins = new Set(["https://tehes.github.io", "http://127.0.0.1:5500", "http://localhost:5500"]);
-const tablePath = /^\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const tablePath = /^\/(?:[1-9]\d{5}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const maxTableIdAttempts = 5;
 const lifetime = 24 * 60 * 60 * 1000;
 const joinTimeout = 60_000;
 const maxSeats = 6;
@@ -12,7 +13,7 @@ Request routing
 ---------------------------------------------------------------------------------------------------*/
 
 export default {
-	fetch(request, env) {
+	async fetch(request, env) {
 		const url = new URL(request.url);
 		const origin = request.headers.get("Origin");
 		if (!origins.has(origin)) {
@@ -34,10 +35,20 @@ export default {
 			return new Response(null, { status: 400 });
 		}
 
-		const tableId = create ? crypto.randomUUID() : url.pathname.slice(1);
+		if (!create) {
+			return env.TABLES.getByName(url.pathname.slice(1)).fetch(request);
+		}
+
 		const headers = new Headers(request.headers);
-		headers.set("X-Table-Id", tableId);
-		return env.TABLES.getByName(tableId).fetch(new Request(request, { headers }));
+		for (let attempt = 0; attempt < maxTableIdAttempts; attempt++) {
+			const tableId = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+			headers.set("X-Table-Id", tableId);
+			const response = await env.TABLES.getByName(tableId).fetch(new Request(request, { headers }));
+			if (response.status !== 409) {
+				return response;
+			}
+		}
+		return new Response(null, { status: 503 });
 	},
 };
 
@@ -172,6 +183,10 @@ export class Table extends DurableObject {
 	async fetch(request) {
 		const create = new URL(request.url).pathname === "/new";
 		const table = this.ctx.storage.kv.get("table");
+		// The first host's socket reserves the ID until its create message arrives.
+		if (create && (table || this.ctx.getWebSockets().length > 0)) {
+			return new Response(null, { status: 409 });
+		}
 		if (!create && (!table || table.expires <= Date.now())) {
 			return new Response(null, { status: 404 });
 		}

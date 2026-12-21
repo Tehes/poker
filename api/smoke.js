@@ -68,6 +68,13 @@ Deno.test("Health, origins and WebSocket-only routes", async () => {
 		["/health", {}, 403],
 		["/new", { Origin: "https://example.org" }, 403],
 		["/new", headers, 400],
+		["/100000", headers, 400],
+		["/999999", headers, 400],
+		["/00000000-0000-4000-8000-000000000001", headers, 400],
+		["/012345", headers, 404],
+		["/12345", headers, 404],
+		["/1234567", headers, 404],
+		["/12345a", headers, 404],
 		["/state", headers, 404],
 		["/action", headers, 404],
 	];
@@ -89,6 +96,7 @@ Deno.test("Private snapshots, action delivery and reconnects", async () => {
 		const host = connect("/new", { type: "create", seats: [0, 3] }, sockets);
 		const { tableId, hostToken, seats } = await host.next("created");
 		const [a, b] = seats;
+		assert(typeof tableId === "string" && /^[1-9]\d{5}$/.test(tableId), "Expected a six-digit table ID");
 		assert(new Set([hostToken, a.token, b.token]).size === 3, "Credentials must be distinct");
 		const join = (token) => connect(`/${tableId}`, { type: "join", token }, sockets);
 		const unknown = join("unknown");
