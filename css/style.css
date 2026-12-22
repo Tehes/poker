@@ -435,6 +435,8 @@ SINGLE VIEW
 
 #single .stack-visual {
     --chip-step: clamp(1.5px, 0.5vw, 3px);
+    position: relative;
+    top: 2px;
 }
 
 #single .stack-visual img {
@@ -1483,18 +1485,24 @@ main .seat.folded .hole-cards img:nth-of-type(2) {
 }
 
 .chips .stack-visual {
-    --chip-step: max(0.16vmin, 1px);
     display: grid;
-    position: relative;
-    top: 2px;
+}
+
+.seat .stack-visual {
+    --chip-size: max(3.4vmin, 24px);
+    /* Nine steps take a full stack from the centered bottom chip to the nameplate. */
+    --chip-step: calc((50% - var(--chip-size) / 2 + var(--chip-padding-block, 0px) + var(--name-gap)) / 9);
+    align-self: stretch;
+    align-items: center;
 }
 
 .chips .stack-visual img {
     grid-area: 1 / 1;
-    width: max(3.4vmin, 24px);
+    width: var(--chip-size);
     margin-left: 1vmin;
     border-radius: 100%;
-    transform: translateY(calc(var(--stack-index, 0) * -1 * var(--chip-step)));
+    position: relative;
+    bottom: calc(var(--stack-index, 0) * var(--chip-step));
 }
 
 .chips .stack-visual img:nth-of-type(1) {
@@ -1732,8 +1740,11 @@ MEDIA QUERIES
         font-size: 0.8rem;
     }
 
+    .seat .stack-visual {
+        --chip-size: 20px;
+    }
+
     .chips .stack-visual img {
-        width: 20px;
         margin-left: 4px;
     }
 
@@ -1760,14 +1771,9 @@ MEDIA QUERIES
 
     .seat .stack-visual {
         --chip-size: 28px;
-        --stack-rise: calc(52.5px - var(--chip-size));
-        --chip-step: calc(var(--stack-rise) / 9);
-        align-self: flex-start;
-        top: calc(var(--stack-rise) - var(--name-gap) - var(--chip-padding-block));
     }
 
     .chips .stack-visual img {
-        width: var(--chip-size);
         margin: 0 8px 0 0;
     }
 
