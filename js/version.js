@@ -10,9 +10,20 @@ Version log writing guide:
 - Add optional contributor credits as dedicated metadata instead of release notes.
 */
 
-export const APP_VERSION = "1.8.0";
+export const APP_VERSION = "2.0.0";
 
 export const VERSION_LOG = [
+	{
+		version: "2.0.0",
+		date: "2026-12-22",
+		title: "A new look for Poker",
+		notes: [
+			"A completely redesigned poker table with blue felt, subtle textures and realistic lighting.",
+			"Refined cards, chips, player seats and controls for a more immersive experience.",
+			"Faster multiplayer updates and shorter, six-digit table codes.",
+		],
+		estimated: false,
+	},
 	{
 		version: "1.8.0",
 		date: "2026-11-25",
