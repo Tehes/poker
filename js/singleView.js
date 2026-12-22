@@ -5,6 +5,7 @@ MODULE BOUNDARY: Synced Single-Seat Runtime
 import { createSeatActionControls } from "./shared/humanTurnController.js";
 import { connectPlayer } from "./shared/multiplayer.js";
 import { initSound, initSoundButton, playTurnChime } from "./shared/sound.js";
+import { renderChipStack, renderSeatBet } from "./shared/tableViewRenderer.js";
 
 /* --------------------------------------------------------------------------------------------------
 Variables
@@ -13,6 +14,8 @@ Variables
 const singleViewEl = document.getElementById("single");
 const cardSlots = document.querySelectorAll(".hole-cards img");
 const nameBadge = document.querySelector("h3");
+const chipRowEl = document.querySelector(".chips");
+const stackChipEls = chipRowEl.querySelectorAll(".stack-visual img");
 const chipsEl = document.querySelector(".total");
 const betEl = document.querySelector(".bet");
 const potEl = document.querySelector("#pot");
@@ -75,6 +78,7 @@ function clearSeat() {
 	setOnlineElementsVisible(false);
 	setCards(null, null);
 	nameBadge.textContent = "";
+	chipRowEl.classList.add("hidden");
 	chipsEl.textContent = "";
 }
 
@@ -89,12 +93,15 @@ function setCards(card1, card2, folded = false) {
 	}
 }
 
-function setChips(amount, roundBet, pot) {
+function setChips(amount, roundBet, { pot, playersPublic = [] }) {
 	if (typeof amount === "number") {
+		const chipLeader = Math.max(amount, ...playersPublic.map((seat) => seat.chips));
+		renderChipStack(stackChipEls, amount, chipLeader);
 		chipsEl.textContent = amount;
+		chipRowEl.classList.remove("hidden");
 	}
 	if (typeof roundBet === "number") {
-		betEl.textContent = roundBet;
+		renderSeatBet(betEl, roundBet);
 	}
 	if (typeof pot === "number") {
 		potEl.textContent = pot;
@@ -156,7 +163,7 @@ function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
 	setOnlineElementsVisible(true);
 	nameBadge.textContent = seatView.name;
 	setCards(seatView.holeCards?.[0], seatView.holeCards?.[1], seatView.folded);
-	setChips(seatView.chips, seatView.roundBet, tableView.pot);
+	setChips(seatView.chips, seatView.roundBet, tableView);
 	renderNotifications(tableView.notifications);
 	// Display values are prepared by the table before syncing.
 	// The single view only applies them and does not compute odds or hand labels itself.

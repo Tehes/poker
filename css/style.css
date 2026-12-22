@@ -388,22 +388,29 @@ SINGLE VIEW
     flex-direction: column;
     justify-content: flex-start;
     min-height: 100dvh;
+    min-width: 0;
     width: 100vw;
     margin: 3vmin 3vmin 0 3vmin;
     max-width: 830px;
 }
 
 #singleview-notifications {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-    margin-top: 1.5rem;
-    padding-bottom: 0.5rem;
+    margin-top: 1rem;
+    padding: 0 0.75rem;
+    color: var(--inset-text);
+    overflow-wrap: anywhere;
 }
 
 #singleview-notifications div {
-    padding-bottom: 0.5rem;
-    border-bottom: 1px dashed var(--font-color);
+    padding: 0.5rem 0;
+}
+
+#singleview-notifications div:first-child {
+    color: var(--font-color);
+}
+
+#singleview-notifications div + div {
+    border-top: 1px solid var(--felt-slot-line);
 }
 
 #single .sound-toggle {
@@ -417,27 +424,54 @@ SINGLE VIEW
 }
 
 #single .chips {
-    margin-bottom: 1rem;
+    --chip-size: clamp(36px, 11vw, 64px);
+    min-height: calc(var(--chip-size) + 8px);
+    margin: clamp(1rem, 4vw, 1.6rem) 0 1rem;
+    padding: 0.25rem 0.5rem;
+    font-size: clamp(1rem, 4.5vw, 1.25rem);
+    font-variant-numeric: tabular-nums;
 }
 
-#single .chips :where(.total, .bet) {
+#single .stack-visual {
+    --chip-step: clamp(1.5px, 0.5vw, 3px);
+}
+
+#single .stack-visual img {
+    width: var(--chip-size);
+    margin: 0;
+}
+
+#single .chips span {
+    flex: 1;
     text-align: center;
+    white-space: nowrap;
+}
+
+#single .chips span + span {
+    border-left: 1px solid var(--felt-slot-line);
+}
+
+#single .chips span::before {
+    color: var(--inset-text);
+    font-size: 0.75rem;
+    white-space: pre;
+    margin-right: 2px;
 }
 
 #single .chips .bet::before {
-    content: "Bet $ ";
+    content: "Bet\A$";
 }
 
 #single .chips .total::before {
-    content: "Stack $ ";
+    content: "Stack\A$";
+}
+
+#single .chips #pot {
+    color: var(--yellow);
 }
 
 #single .chips #pot::before {
-    content: "Pot $ ";
-}
-
-#single #pot {
-    color: var(--yellow-active);
+    content: "Pot\A$";
 }
 
 #single-switch-link {
@@ -1236,6 +1270,10 @@ PLAYER
     text-box: trim-both cap alphabetic;
 }
 
+.seat h3 {
+    margin-bottom: max(1.25vmin, 6px);
+}
+
 .seat h3:empty::before {
     content: "Enter Name";
 }
@@ -1398,43 +1436,66 @@ main .seat.folded .hole-cards img:nth-of-type(2) {
 .chips {
     display: flex;
     justify-content: center;
-    gap: 3vmin;
+    align-items: center;
+    border-radius: 999px;
+    background-color: rgba(3, 17, 36, 0.12);
+    box-shadow: inset 0 1px 3px rgba(3, 13, 30, 0.19), 0 1px rgba(182, 218, 249, 0.09);
+    line-height: 1.15;
+}
+
+.seat .chips {
+    min-height: max(3.75vmin, 26px);
+    font-size: clamp(0.875rem, 1.9vmin, 1rem);
+}
+
+.chips .stack-values {
+    display: contents;
+}
+
+.stack-values .total {
+    margin-inline: auto;
+}
+
+.stack-values .bet {
+    width: 40%;
+    border-left: 1px solid var(--felt-slot-line);
+    text-align: center;
 }
 
 .chips .bet {
-    color: var(--yellow);
+    color: var(--inset-text);
+    opacity: 0.85;
 }
 
-.chips .bet::before,
-.chips .total::before {
-    content: "$ ";
+.chips .bet.has-bet {
+    color: var(--yellow);
+    opacity: 1;
+}
+
+.stack-values :where(.bet, .total)::before {
+    content: "$";
+    margin-right: 2px;
+    font-size: 0.77rem;
+    opacity: 0.72;
 }
 
 .chips .stack-visual {
-    --chip-step: max(0.3vmin, 2.5px);
+    --chip-step: max(0.16vmin, 1px);
+    display: grid;
     position: relative;
-    width: max(4vmin, 30px);
-    height: max(4vmin, 30px);
+    top: 2px;
 }
 
 .chips .stack-visual img {
-    width: max(4vmin, 30px);
-    height: max(4vmin, 30px);
-    position: absolute;
+    grid-area: 1 / 1;
+    width: max(3.4vmin, 24px);
+    margin-left: 1vmin;
     border-radius: 100%;
     transform: translateY(calc(var(--stack-index, 0) * -1 * var(--chip-step)));
-
 }
 
 .chips .stack-visual img:nth-of-type(1) {
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 1px 2px 9px rgba(0, 0, 0, 0.85);
-}
-
-.chips .stack-values {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 3vmin;
 }
 
 .hole-cards .blind-icons {
@@ -1656,26 +1717,51 @@ MEDIA QUERIES
     }
 }
 
+@media (max-height: 700px) and (orientation: landscape) {
+    .seat .chips {
+        font-size: 0.8rem;
+    }
+
+    .chips .stack-visual img {
+        width: 20px;
+        margin-left: 4px;
+    }
+
+    .stack-values :where(.bet, .total)::before {
+        margin-right: 1px;
+        font-size: 0.625rem;
+    }
+}
+
 @media (max-width: 820px) and (orientation: portrait) {
     .cardslot {
         width: 18vmin;
-    }
-
-    .seat .chips {
-        align-items: flex-end;
-        gap: 3vmin;
-    }
-
-    .seat .chips .stack-values {
-        flex-direction: column;
-        gap: 0;
     }
 
     .hole-cards .rotate {
         display: none;
     }
 
-    .chips :where(.total, .bet) {
-        min-width: 56px;
+    .seat .chips {
+        padding: 3px 12px;
+    }
+
+    .chips .stack-visual img {
+        margin: 0 8px 0 0;
+    }
+
+    .chips .stack-values {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+    }
+
+    .stack-values .bet {
+        width: 100%;
+        border-left: 0;
+        border-top: 1px solid var(--felt-slot-line);
+        padding: 2px 0 0;
     }
 }

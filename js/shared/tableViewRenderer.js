@@ -348,6 +348,13 @@ export function getVisualChipCount(chips, chipLeader) {
 	);
 }
 
+export function renderChipStack(stackChipEls, chips, chipLeader) {
+	const visibleChips = getVisualChipCount(chips, chipLeader);
+	stackChipEls.forEach((chipEl, index) => {
+		chipEl.classList.toggle("hidden", index >= visibleChips);
+	});
+}
+
 export function renderChipStacks(playerList = []) {
 	const chipLeader = playerList.reduce(
 		(maxChips, player) => Math.max(maxChips, player.chips),
@@ -355,11 +362,7 @@ export function renderChipStacks(playerList = []) {
 	);
 
 	playerList.forEach((player) => {
-		const visibleChips = getVisualChipCount(player.chips, chipLeader);
-
-		player.stackChipEls.forEach((chipEl, index) => {
-			chipEl.classList.toggle("hidden", index >= visibleChips);
-		});
+		renderChipStack(player.stackChipEls, player.chips, chipLeader);
 	});
 }
 
@@ -570,6 +573,11 @@ export function renderChipTransferAnimation(
 	renderStep();
 }
 
+export function renderSeatBet(betEl, amount) {
+	betEl.textContent = `${amount}`;
+	betEl.classList.toggle("has-bet", amount > 0);
+}
+
 export function clearRenderedSeat(seatRef) {
 	clearSeatActionLabel(seatRef, "");
 	clearWinnerReaction(seatRef);
@@ -587,7 +595,7 @@ export function clearRenderedSeat(seatRef) {
 	renderSeatCards(seatRef.cardEls, []);
 	seatRef.nameEl.textContent = "";
 	seatRef.totalEl.textContent = "0";
-	seatRef.betEl.textContent = "0";
+	renderSeatBet(seatRef.betEl, 0);
 	seatRef.stackChipEls.forEach((chipEl) => chipEl.classList.add("hidden"));
 	seatRef.dealerEl.classList.add("hidden");
 	seatRef.smallBlindEl.classList.add("hidden");
@@ -603,7 +611,7 @@ export function renderHostSeat(seatRef, seatState = {}) {
 
 	seatRef.nameEl.textContent = seatState.name ?? "";
 	seatRef.totalEl.textContent = `${seatState.chips ?? 0}`;
-	seatRef.betEl.textContent = `${seatState.roundBet ?? 0}`;
+	renderSeatBet(seatRef.betEl, seatState.roundBet ?? 0);
 	seatRef.dealerEl.classList.toggle("hidden", seatState.dealer !== true);
 	seatRef.smallBlindEl.classList.toggle("hidden", seatState.smallBlind !== true);
 	seatRef.bigBlindEl.classList.toggle("hidden", seatState.bigBlind !== true);
@@ -649,7 +657,7 @@ export function renderProjectedSeat(
 	renderSeatWinnerState(seatRef, publicSeat.winner === true);
 	seatRef.nameEl.textContent = publicSeat.name;
 	seatRef.totalEl.textContent = `${publicSeat.chips}`;
-	seatRef.betEl.textContent = `${publicSeat.roundBet}`;
+	renderSeatBet(seatRef.betEl, publicSeat.roundBet);
 	seatRef.dealerEl.classList.toggle("hidden", publicSeat.dealer !== true);
 	seatRef.smallBlindEl.classList.toggle("hidden", publicSeat.smallBlind !== true);
 	seatRef.bigBlindEl.classList.toggle("hidden", publicSeat.bigBlind !== true);
