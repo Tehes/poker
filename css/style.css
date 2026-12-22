@@ -1337,7 +1337,7 @@ PLAYER
 .folded h3,
 #single.folded h3 {
     background: var(--felt-inset);
-    box-shadow: var(--shadow-inset);
+    box-shadow: none;
     color: var(--inset-text);
     text-shadow: none;
 }
