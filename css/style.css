@@ -323,6 +323,7 @@ main {
 }
 
 main .seat {
+    --name-gap: max(1.25vmin, 6px);
     width: 22vmin;
     min-width: 120px;
     transition: all 0.5s;
@@ -1271,7 +1272,7 @@ PLAYER
 }
 
 .seat h3 {
-    margin-bottom: max(1.25vmin, 6px);
+    margin-bottom: var(--name-gap);
 }
 
 .seat h3:empty::before {
@@ -1743,17 +1744,17 @@ MEDIA QUERIES
     }
 
     .seat .chips {
-        padding: 3px 12px;
+        --chip-padding-block: 3px;
+        padding: var(--chip-padding-block) 12px;
         font-size: 1rem;
     }
 
     .seat .stack-visual {
         --chip-size: 28px;
-        --stack-height: 52.5px;
-        --chip-step: calc((var(--stack-height) - var(--chip-size)) / 9);
-        height: var(--stack-height);
-        align-items: end;
-        top: 0;
+        --stack-rise: calc(52.5px - var(--chip-size));
+        --chip-step: calc(var(--stack-rise) / 9);
+        align-self: flex-start;
+        top: calc(var(--stack-rise) - var(--name-gap) - var(--chip-padding-block));
     }
 
     .chips .stack-visual img {
