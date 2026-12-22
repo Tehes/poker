@@ -1462,8 +1462,8 @@ main .seat.folded .hole-cards img:nth-of-type(2) {
 
 .hole-cards .close,
 .hole-cards .rotate {
-    width: 4vmin;
-    min-width: 35px;
+    width: 3.4vmin;
+    min-width: 30px;
     cursor: pointer;
     filter: none;
     z-index: 2000;
