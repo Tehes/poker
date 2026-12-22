@@ -28,7 +28,7 @@
     --felt-light: hsla(204, 65%, 51%, 0.29);
     --felt-edge: hsla(219, 72%, 7%, 0.58);
     --felt-inset: rgba(3, 17, 36, 0.18);
-    --felt-slot: rgba(3, 17, 36, 0.08);
+    --felt-slot-line: hsla(210, 45%, 88%, 0.24);
     --inset-text: hsl(212, 30%, 74%);
     --invalid: hsl(0, 100%, 50%)
 }
@@ -600,9 +600,7 @@ TABLE-MIDDLE
 }
 
 .cardslot:empty {
-    border: 0.25vmin dashed hsla(210, 45%, 88%, 0.35);
-    background-color: var(--felt-slot);
-    box-shadow: inset 1px 2px 5px rgba(3, 13, 30, 0.25);
+    border: 1px solid var(--felt-slot-line);
 }
 
 .cardslot img,
@@ -1638,7 +1636,6 @@ MEDIA QUERIES
         --felt-light: hsla(206, 62%, 46%, 0.23);
         --felt-edge: hsla(219, 72%, 7%, 0.44);
         --felt-inset: rgba(3, 17, 36, 0.22);
-        --felt-slot: rgba(3, 17, 36, 0.12);
         --inset-text: hsl(212, 24%, 67%);
         --font-color: hsl(var(--achromatic), 80%);
     }

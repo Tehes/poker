@@ -8,8 +8,9 @@ surfaces without adding visual complexity. Reuse the colors and shadows in [styl
 Keep three layers distinct under soft light from the upper left.
 
 - **Table.** Use fine, low-contrast fibers and broad, diffuse lighting. Avoid coarse grain and
-  leather-like texture. Empty card slots, information fields and folded nameplates should look
-  pressed into the felt. Use shallow inner shadows and keep the text legible.
+  leather-like texture. Mark empty card slots with a thin, solid outline directly on the felt.
+  Use shallow inner shadows to press information fields and folded nameplates into the felt.
+  Keep the text legible.
 - **Objects on the table.** Ground cards and chip stacks with contact shadows. Give buttons,
   nameplates and position markers fine edges and subtly embossed lettering. Use warm, matte
   gold for key actions, chip values, the active seat and the winner's rim. Keep D, SB and BB
