@@ -9,8 +9,7 @@ Keep three layers distinct under soft light from the upper left.
 
 - **Table.** Use fine, low-contrast fibers and broad, diffuse lighting. Avoid coarse grain and
   leather-like texture. Mark empty card slots with a thin, solid outline directly on the felt.
-  Use shallow inner shadows to press information fields into the felt. Keep folded nameplates
-  flat and the text legible.
+  Use shallow inner shadows to press information fields into the felt. Keep the text legible.
 - **Objects on the table.** Ground cards and chip stacks with contact shadows. Give buttons,
   nameplates and position markers fine edges and subtly embossed lettering. Use warm, matte
   gold for key actions, chip values, the active seat and the winner's rim. Keep D, SB and BB
@@ -21,8 +20,10 @@ Keep three layers distinct under soft light from the upper left.
   dividers. Blur the backdrop lightly so the table remains recognizable.
 
 Keep names optically centered and the same size across states. Folding should bring the cards
-together without moving the nameplate. Use short transitions and a gentle light sweep while a
-bot is thinking. Respect reduced motion.
+together without moving the nameplate. Use an opaque dark blue background and light lettering
+for folded names. Keep the same gradient, raised edges, shadow and lettering detail as on regular
+nameplates. Use short transitions and a gentle light sweep while a bot is thinking. Respect reduced
+motion.
 
 ## Bot development
 

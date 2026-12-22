@@ -1301,7 +1301,7 @@ PLAYER
 
     .folded h3,
     #single.folded h3 {
-        /* Switch the felt and lettering together to keep the fold label legible. */
+        /* Switch the background and lettering together to keep the fold label legible. */
         transition: box-shadow 260ms ease-out;
     }
 
@@ -1336,10 +1336,8 @@ PLAYER
 
 .folded h3,
 #single.folded h3 {
-    background: var(--felt-inset);
-    box-shadow: none;
+    background-color: var(--blue-darker);
     color: var(--inset-text);
-    text-shadow: none;
 }
 
 .winner h3 {
