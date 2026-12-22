@@ -1348,6 +1348,7 @@ PLAYER
 
 .hole-cards {
     --blind-size: max(3.6vmin, 27px);
+    --hand-rank-bottom: 10px;
     position: relative;
 }
 
@@ -1602,7 +1603,7 @@ main .seat.folded .hole-cards img:nth-of-type(2) {
 
 .hand-strength {
     left: 0px;
-    bottom: 10px;
+    bottom: var(--hand-rank-bottom);
 }
 
 .blind-icons:not(.hidden) ~ .hand-strength {
@@ -1715,6 +1716,13 @@ MEDIA QUERIES
 
     img {
         filter: brightness(0.8);
+    }
+}
+
+@media (max-width: 820px), (max-height: 700px) and (pointer: coarse) {
+    .seat .blind-icons {
+        bottom: var(--hand-rank-bottom);
+        margin-bottom: 0;
     }
 }
 
