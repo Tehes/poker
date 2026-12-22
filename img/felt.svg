@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256">
+    <filter id="felt" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency=".18 .93" numOctaves="2"
+            stitchTiles="stitch" seed="12" result="fibers"/>
+        <feTurbulence type="fractalNoise" baseFrequency=".82 .77"
+            stitchTiles="stitch" seed="4"/>
+        <feComposite in2="fibers" operator="arithmetic" k2=".62" k3=".38"/>
+        <feColorMatrix values="2 0 0 0 -.5
+                               2 0 0 0 -.5
+                               2 0 0 0 -.5
+                               0 0 0 0 .095"/>
+    </filter>
+    <rect width="100%" height="100%" filter="url(#felt)"/>
+</svg>
