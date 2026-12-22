@@ -1336,7 +1336,10 @@ PLAYER
 
 .folded h3,
 #single.folded h3 {
+    --name-edge: inset 0 1px rgba(139, 199, 255, 0.3), inset 0 -1px rgba(2, 10, 25, 0.65);
+    --name-text-edge: 0 1px 1px rgba(1, 8, 20, 0.45);
     background-color: var(--blue-darker);
+    background-image: linear-gradient(165deg, rgba(77, 151, 226, 0.22), rgba(2, 12, 30, 0.19));
     color: var(--inset-text);
 }
 

@@ -21,9 +21,9 @@ Keep three layers distinct under soft light from the upper left.
 
 Keep names optically centered and the same size across states. Folding should bring the cards
 together without moving the nameplate. Use an opaque dark blue background and light lettering
-for folded names. Keep the same gradient, raised edges, shadow and lettering detail as on regular
-nameplates. Use short transitions and a gentle light sweep while a bot is thinking. Respect reduced
-motion.
+for folded names. Keep the raised profile with a subtle blue highlight, a darker lower edge and
+a soft dark shadow under the light text. Use short transitions and a gentle light sweep while
+a bot is thinking. Respect reduced motion.
 
 ## Bot development
 
