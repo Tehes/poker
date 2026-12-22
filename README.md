@@ -1,15 +1,252 @@
 # Digital Poker Table
 
-![Demo screenshot](img/demo.png)
+[Play in your browser](https://tehes.github.io/poker/) · [License and usage](#license-and-usage)
 
-A browser-based poker table for Texas Hold'em. Play solo against bots or with friends. Each player
-joins via QR code or link to use their own device, while the shared table handles the rest.
+Play a Texas Hold’em tournament with two to six players using virtual chips. Put a tablet in
+the middle of the table and let everyone use their phones for private cards and bets. Friends
+playing from elsewhere can see the full table on their own screens. For a solo game, take a
+seat against bots that remember how you played in previous tournaments.
+
+![Six-player showdown where aces and threes beat jacks and threes](img/demo.png)
+
+## 🎮 Main Play Modes
+
+The number of names you enter before pressing **Start** determines how the table plays.
+Bots fill any seats you leave blank.
+
+- **Solo vs Bots** – Enter only your name. Your cards stay face up on the main screen, and you
+  play directly on that device.
+- **Multiplayer** – Enter two or more names. Each player gets a private seat link. You can play
+  together in the same room, remotely, or with a mix of both.
+- **Spectator / TV Poker** – Leave every name blank to watch the bots play a tournament with
+  their cards face up. Follow the odds as the community cards land.
+
+## 🚀 Getting Started
+
+1. [Open the table](https://tehes.github.io/poker/) in a browser. No installation or account is required.
+2. Enter the players’ names. Close any seats you want to leave out, keeping at least two.
+   On a shared tablet, you can rotate each seat to face the person sitting there.
+3. Press **Start**. The table deals the cards, posts the blinds and guides each turn.
+4. In multiplayer, scan the QR code at your seat or open its private link. Keep the host tab open
+   throughout the tournament.
+
+## 🎯 Key Features
+
+- **Adaptive opponents** – In solo play, bots combine what they observe at the table with your
+  play from up to ten previous tournaments. A habit like folding your big blind to frequent
+  raises can influence how often a bot tries to steal it.
+- **Mid-hand saves** – Pick up an unfinished solo game in the same browser, even if you left
+  halfway through a betting round. The table restores the deck, bets and whose turn it was.
+- **Private cards and remote play** – Check your cards on your phone at a shared table,
+  or switch to the full table view to follow the board and other players from a distance.
+  You can act from either view and turn on a sound alert for your turn.
+- **Live win percentages** – From the flop onward, TV Poker and all-in runouts show how each
+  hand’s chances change. The engine evaluates every possible way to complete the board from
+  the remaining deck and divides the credit for ties equally.
+- **Session stats and personal history** – Review everyone’s results after a hand, including
+  eliminated players. In **My profile**, compare your latest solo tournament, your last ten
+  and your overall results, from finishing positions to preflop raises and showdown wins.
+- **Fast Forward** – Once all human players have folded or been eliminated, speed through the
+  remaining bot action. If no human has chips left after that hand, the game stays in fast
+  forward until a winner remains.
+- **Offline play** – Once the browser has cached the game, you can play solo or watch TV Poker
+  without an internet connection.
+
+| Multiplayer companion | Solo player profile |
+| :---: | :---: |
+| ![Private cards, a 120-chip call and the betting history](img/companion.png) | ![Tournament results and preflop statistics](img/profile.png) |
+
+*Both screenshots use example data.*
+
+---
+
+## ♠️ The Poker Engine
+
+The [game engine](js/gameEngine.js) runs in the host browser. It tracks who can act, how much
+each player has committed and which pots they can win. The same code can play entire tournaments
+without a browser, so a tricky hand at the table can become a repeatable test.
+
+### When can you raise again?
+
+Suppose Alex bets 100 chips. Bea goes all-in for 140, Chris calls 140 and Dani goes all-in
+for 200. Neither all-in individually raised the bet by a full 100 chips.
+
+| Player | Already in | Extra chips to call | Can raise again at 200? |
+| --- | ---: | ---: | --- |
+| Alex | 100 | 100 | Yes |
+| Chris | 140 | 60 | No, if Alex just calls |
+
+Alex now faces a full raise in total. Chris has already acted at 140 and faces only 60 more.
+The [betting logic](js/shared/actionModel.js) checks the increase each player faces against
+the size of the last full bet or raise. That’s why two players facing the same bet can have
+different options. The shared table and both phone views use the same calculation. When a
+raise is too small, the bet slider flags it in red and snaps to the minimum legal raise on release.
+
+### Who wins which chips?
+
+Three players reach showdown after committing 100, 250 and 400 chips. Each contributes
+100 to the **300-chip main pot**, so all three can win it. The two larger stacks have matched
+another 150 each and compete for a **300-chip side pot**. The remaining 150 go back to the
+biggest contributor. That refund doesn’t count as a win in the player’s stats.
+
+The engine builds each pot from the amounts players contributed. Folded players leave their
+chips in the pot but lose their claim to it. When hands tie, the engine splits the pot in whole
+chip units and awards any odd chips to the winners in table order, starting left of the dealer.
+
+### From six players to heads-up
+
+The blinds rise every six hands, starting at 10/20, then 20/40, 30/60 and 40/80. Counting hands
+keeps the pace consistent as the table shrinks. When two players remain, the dealer posts the
+small blind and acts first before the flop. The big blind acts first on later streets.
+
+---
+
+## 🌐 Shared Table & Multiplayer
+
+The host keeps the deck and runs the game. A Cloudflare Worker connects the players over
+WebSockets, and a Durable Object holds the latest views for that table. The host can keep
+processing bets locally during a network interruption. Remote players need a connection to
+receive new cards and act.
+
+### One table, different views
+
+The host [builds a public view and a private view for each human seat](js/shared/syncViewModel.js).
+The public view carries the community cards, stacks, bets and any cards revealed at the table.
+The [server](api/main.js) sends each player that public view plus their own seat’s private cards.
+Only the player whose turn it is receives the available actions.
+
+Scan your seat’s QR code for the compact companion view or open its link for the full remote
+table. Both use the same seat. You can switch between them while waiting for your turn.
+Opening that seat on another device disconnects the previous one. If someone loses their link,
+the host can tap the inactive seat’s status badge to bring the invitation back.
+
+If only one human remains against bots, that player’s cards become visible on the shared table
+from the next hand onward.
+
+### What if the connection drops during a bet?
+
+Imagine tapping **Call** just as your phone loses its connection. The host may have accepted the
+call even though the confirmation never reached your phone. Each action carries an ID and a
+token for that specific turn. On reconnect, the [multiplayer client](js/shared/multiplayer.js)
+can retry an unconfirmed action with the same ID if it’s still your turn. The host and server
+use the recorded result to keep a single call from moving chips twice.
+
+---
+
+## 🤖 How the Bots Play
+
+The [bots](js/bot.js) make decisions using their own cards, the public board, bets and observed
+play. They use heuristics to weigh the strength of a hand against the price of continuing and the
+risk of elimination. The win percentages you see in TV Poker play no part in those decisions.
+
+### What do the hole cards add?
+
+Look at the showdown in the first screenshot. The board is **A♠ J♠ 3♥ 3♣ 2♦**. Both players
+show `2 Pair`, and everyone at the table can use the pair of threes.
+
+- Bot 1 holds **9♠ A♣** and makes aces and threes.
+- Bot 3 holds **J♣ 9♦** and makes jacks and threes.
+
+A bot deciding whether to call needs to know which pair its own cards made. On this board,
+any opponent holding an ace already beats Bot 3. That distinction matters especially when
+a bet gets expensive. The bots evaluate how much their private cards improve the board,
+including whether they pair a high or low board card and which draws are still possible.
+
+### Reading opponents across tournaments
+
+In Solo vs Bots, the [local player profile](js/playerProfile.js) gives the bots a starting
+point for reading your play. They combine observations from up to ten completed tournaments
+with hands played in the current game. Resuming a save restores the same starting history.
+Each tournament contributes to your career totals only once.
+
+For example, when you’re heads-up and the bot has the small blind, it considers how often
+you’ve folded your big blind to a steal attempt. If you frequently give up the blind, the bot
+can open with a wider range. It waits for enough opportunities to judge the pattern and gives
+the evidence more weight as the sample grows.
+
+Bots also track how often opponents voluntarily enter a pot (VPIP), raise before the flop (PFR),
+fold, play aggressively and win at showdown. In a multiway pot, the group estimate includes
+only opponents still in the hand.
+
+### How a decision develops
+
+- **Tournament pressure** – The M-ratio measures how many rounds of blinds a stack can cover.
+  As that cushion shrinks, bots adjust which hands they’ll open, call with or shove.
+- **Preflop ranges and sizing** – Position, stack depth, hand strength and the action so far
+  shape opening raises, calls and reraises. A raise followed by a call can set up a squeeze.
+- **Pot odds and survival** – Bots weigh the cost of a call against the pot, their remaining
+  stack and the risk of elimination. A small bet can keep a marginal hand in play.
+- **Board texture** – A coordinated flop with several possible draws gives a bot more reason
+  to protect a made hand. A dry board can leave more room to bluff.
+- **Bluffing and bluff-catching** – Bots consider the bet size and their opponent’s tendencies
+  when deciding whether a modest hand can beat a bluff. A check can also conceal a strong hand
+  that the bot plans to raise if someone bets.
+- **Taking the initiative** – When everyone checks to a bot, it can bet to pick up the pot.
+  The number of opponents, the board and how often those opponents fold all matter.
+- **Planning across streets** – A preflop raiser can plan a continuation bet on the flop and
+  a second bet on the turn. A new community card, a raise or another caller can change that plan.
+
+After winning an uncontested pot postflop, a bot will occasionally show one or both cards.
+It’s a rare glimpse of what was behind the bet.
+
+---
+
+## 🔎 How the Bots Are Tested
+
+Suppose a bot faces a bet on the turn and folds. Would calling have worked out better?
+The [replay tool](scripts/matchupReplay.js) can return to that decision with the same cards,
+stacks and bets, then play out the rest of the hand both ways. Comparing many such hands helps
+separate a recurring mistake from a single unlucky river.
+
+The same game engine can also run thousands of tournaments without a browser. Strategy
+comparisons pair tournaments using the same random seed and rotate seats to account for
+position. Opponents range from tight, selective players to aggressive reraisers and players
+who call often. A change that works against one lineup can backfire against another.
+
+The analysis can use hidden cards after a tournament to measure how much equity a hand had.
+During play, each bot makes its decision using its own cards and what it can observe at the table.
+
+One [paired-board experiment](scripts/docs/bot-tuning-learnings.md#2026-08-22-paired-board-private-pair-calls)
+tested the distinction in the opening screenshot. In a comparison of two 1,000-tournament
+batches, bots called less often when their hole cards paired a lower board card (80.5% down
+to 69.7%). When they paired the highest card, the call rate barely changed (82.2% to 81.7%).
+The overall call rate alone would have hidden that difference.
+
+The [batch analysis](scripts/speedmodeAnalysis.js) also flags decisions for review, including
+premium preflop folds, bluff raises with made hands and postflop all-in reraises with little
+apparent advantage. Reviewing the hand in context helps distinguish a bad decision from a
+sound play that triggered a warning.
+
+---
+
+## 📶 Offline Use & Limitations
+
+- **Solo and TV Poker** run locally once the Service Worker has cached the game. The browser
+  installs updates in the background and reloads the table when a new version takes over. If offline,
+  the browser waits until you reconnect.
+- **Solo saves and profiles** belong to the browser on that device. The profile keeps career
+  totals and the ten most recent results. Clearing browser data removes both saves and profiles.
+- **Multiplayer** needs the host tab to stay open. The server stores table views, seat credentials
+  and action receipts for up to 24 hours after the last table update or player action. It cannot
+  resume a game if the host loses its state.
+- **Seat links are private.** Anyone with your link can see your cards and act for you.
+- **Blind levels** follow a fixed schedule. Players cannot customize the interval or amounts.
+
+---
+
+## 🛠️ Tech Stack
+
+- **Vanilla HTML, CSS and JavaScript** for the shared table and both player views
+- **JavaScript game engine** shared by the browser and the tournament simulations
+- **Deno** for automated tests, tournament batches, hand replays and accelerated browser runs
+- **Service Worker** for offline play and updates
+- **Cloudflare Workers, Durable Objects and WebSockets** for multiplayer synchronization
 
 ---
 
 ## License and usage
 
-This project is source-available, not open source.
+This project is [source-available](LICENSE.txt). It is not open source.
 
 You may view and modify the code for personal, educational, and non-commercial purposes.
 
@@ -20,269 +257,6 @@ If you publicly redistribute this project or a modified version of it, you must:
 - clearly mark your version as modified and unofficial
 
 Commercial use, paid hosting, resale, and misleading rebranding are not allowed without prior written permission.
-
----
-
-## 🎯 Key Features
-
-- **No Setup Required**: No app install, no sign-ups, no lobby and no configuration. Just enter
-  names and start playing.
-- **Local Solo Saves**: Unfinished Solo vs Bots games are saved locally in the browser and can be
-  continued later on the same device.
-- **My profile**: Track completed Solo vs Bots tournaments, recorded when you are eliminated or win.
-  Compare Latest, L10 (available after ten finishes), and Overall with preflop and postflop stats,
-  sample sizes, hands per game, and recent placements.
-- **Private Player Views**: Human players can join on their own devices without exposing private
-  information on the shared screen.
-- **QR + Link Joining**: Each human seat provides both a QR code and a direct link for easy access.
-- **Remote Player Status** – The shared table shows which players have connected and when inactive
-  player views last checked in.
-- **Companion / Remote Table Switching**: Joined players can switch between a compact companion view
-  and the full remote table.
-- **Remote Player Actions**: In synced multiplayer games, the active player can act directly from
-  their own device.
-- **Turn Sound Alerts**: An optional cue signals human turns on the shared table in solo games and
-  on the active player's device in multiplayer. The sound setting is saved per device.
-- **Automatic Game Logic**: Handles blinds, bets, pots, side pots, and showdown evaluations.
-- **Progressive Blinds**: Blinds increase every 6 hands using a hand-based formula with safe
-  nice-step rounding, so the pace stays stable even short-handed or heads-up.
-- **Side Pot Support**: Accurately resolves complex all-in scenarios.
-- **Dynamic Positioning**: Turn order and bot strategy adapt as players fold.
-- **Supports All Table Sizes**: From heads-up to full-ring games.
-- **Responsive Design**: Optimized for tablets, phones, and desktops.
-- **Smart Bet Slider**: The bet slider highlights invalid amounts in red while dragging and snaps to
-  the minimum legal raise when released.
-- **Offline play** – Solo vs Bots and TV Poker work offline once cached.
-- **Built‑in Bots**: Empty player slots are automatically filled with bots.
-- **Fast Forward for Bot-Only Hands**: When no human can act in the current hand, a Fast Forward
-  button lets you speed through the remaining bot action. If no humans have chips left after that,
-  the game keeps fast-forwarding until a winner remains.
-- **Smart Bot Play**: Bots use tournament-style heuristics with M-ratio pressure, pot odds,
-  position, opponent tendencies, and context-aware postflop aggression instead of fixed charts or
-  simulations.
-- **Postflop Hand Labels**: When hole cards are visible on the table, the shared screen shows short
-  postflop hand categories.
-- **Bot Reveals**: After some uncontested postflop wins, bots may occasionally reveal one or both
-  hole cards to create small TV-poker moments.
-- **Session Stats Overlay**: After each completed hand, open a compact stats view with stack, hands
-  won, showdown results, folds, and all-ins for all active players.
-- **Winner Reactions**: After a pot win, the shared table may briefly show a face emoji above each
-  main-pot winner. Reactions are based only on public information such as pot size, split pots,
-  all-ins, visible hand strength, reveals, and stack swings.
-
----
-
-## 🎮 Main Play Modes
-
-The same table supports different ways to play. The mode depends only on how many humans join.
-
-- **Solo vs Bots (Open Cards)**: One human plays directly on the shared device while bots fill the
-  empty seats. This is the fastest way to play and learn.
-- **Spectator / TV Poker**: No humans join. All seats are bots, hole cards are visible, and the
-  table becomes a self-running poker show.
-- **Multiplayer**: Two or more humans join. They can play in the same room or anywhere in the world.
-  Players can join on their own devices via QR code or link while the shared table remains the
-  central board.
-- **Hybrid Tables**: Humans and bots can mix freely. This makes it easy to run short-handed games,
-  fill gaps, or teach new players without slowing the table down.
-
----
-
-## 🚀 Getting Started
-
-1. Open this URL on a shared device (e.g., tablet or laptop): 👉
-   [https://tehes.github.io/poker](https://tehes.github.io/poker)
-
-2. Add players by typing their names.
-
-3. Start the game.
-
-4. Human players can then join on their own devices via QR code or direct link.
-
-The table handles dealing, blinds, betting, and showdown automatically.
-
----
-
-## 📶 Offline Use
-
-The shared table can run offline after the first complete load on the host device.
-
-- **First visit online** – When opened once with an internet connection, all necessary assets (HTML,
-  JS, CSS, SVGs, icons) are cached in the browser.
-- **Service Worker** – Handles cache-first requests and serves offline content when the network is
-  unavailable.
-- **Core Assets Pre‑cached** – Core assets are precached during install; any additional resources
-  are loaded and cached on demand.
-- **Updates** – A new version is fetched and activated in the background; refreshing the page loads
-  the updated assets.
-- **Multiplayer** – Private cards and remote actions require a connection. QR codes and links
-  contain a seat token and no cards. The shared table can still process actions while offline.
-
----
-
-## 🛠️ Tech Stack
-
-- **Vanilla HTML, CSS, and JavaScript** – no frameworks
-- **Client-side game engine** – handles table state, betting flow, bots, showdown logic, and
-  browserless engine test runs
-- **Deno batch runners** – browserless engine batches for fast bot/engine validation, plus browser
-  speedmode batches for end-to-end integration checks
-- **Service Worker caching** – supports offline play after the first load
-- **Cloudflare Workers and Durable Objects** – relay multiplayer updates and actions over WebSockets
-- **qr-creator** – QR code generation for device joining
-- **pokersolver** – hand evaluation at showdown
-
----
-
-## 🌐 Optional Backend Sync
-
-Backend sync is used only in multiplayer games that start with at least 2 human players.
-
-- **Solo and spectator games stay local** and keep a clean URL without `tableId`.
-- **The host browser runs the game** and saves unfinished Solo vs Bots games locally. For multiplayer,
-  a Durable Object holds the latest public and private views, seat credentials and action receipts.
-  It expires after 24 hours without a new state or action. Closing the host ends play.
-- **Human seats expose two entry points**: a QR code for the companion view (`hole-cards.html`) and
-  a direct link for the full remote table (`remoteTable.html`).
-- **Both views use the same seat**. Switching views or reloading reconnects the player.
-  Opening the seat on another device disconnects the previous one.
-- **Connection status on the shared table** – Opening either player view and syncing successfully
-  replaces the seat's QR code and link with a green `Active` badge. About 15 seconds after a
-  disconnect, the badge turns yellow and shows the elapsed time, such as `24s` or `2m`. Tap the
-  yellow badge to show the links again, including after a fold. A seat that has yet to connect
-  keeps its QR code and link after a fold. The status badge and join links clear at showdown.
-- **Only the active seat receives the current turn**. The host checks each action and sends its
-  decision with the updated table. A unique action ID prevents a lost confirmation from doubling a bet.
-
----
-
-## 🤖 How It Works
-
-- The shared device runs the main table.
-- Human players can join their seats on their own devices.
-- Empty seats are filled with bots automatically.
-- The table manages:
-  - **Dealer rotation** and automatic blind posting
-  - **Progressive blinds** that increase every 6 hands with a formula-based, nice-step schedule
-    (e.g., 10/20 -> 20/40 -> 30/60 -> 40/80 -> 50/100 -> 60/120)
-  - Side pots and all-ins
-  - Automatic showdown resolution
-
----
-
-## Bot Behavior (Tournament Logic)
-
-Bots play **plausible, tournament-style poker** based on heuristics, not simulations or hidden information.  
-The goal is not solver-perfect play, but **realistic, hard-to-exploit decisions** that resemble human tournament strategy.
-
-Core principles:
-
-- **Tournament pressure (M-ratio)**  
-  Short-stack zones drive shove, call, and raise behavior based on Harrington-style logic.
-
-- **Private strength vs board strength**  
-  Postflop decisions are based on how much the hole cards improve the board.  
-  Bots distinguish between:
-  - board-driven strength (shared by everyone)
-  - true private edge (unique to the player)
-
-- **Private-aware strength model**  
-  Raw hand strength is adjusted by private edge, so bots don’t overvalue strong-looking boards  
-  (e.g. trips on a paired board) and don’t undervalue real made hands.
-
-- **Risk-aware decision making**  
-  Calls and folds are influenced by:
-  - pot odds
-  - stack commitment
-  - elimination risk  
-  Expensive decisions require stronger justification, but strong private hands can override pure survival logic.
-
-- **Position and table dynamics**  
-  Bots adapt aggression based on position, number of opponents, and remaining players.
-
-- **Opponent tendencies (lightweight reads)**  
-  VPIP, PFR, aggression, fold rate, and showdown results inform bot decisions. Each opponent's read
-  is weighted by observations about that player. Group reads include only opponents still in the hand.
-
-- **Opponent memory in Solo vs Bots**
-  Bots combine observations from up to your ten most recent completed tournaments with the current
-  game. The starting history is preserved when saving and resuming. Historical hands are never
-  added to the current tournament's statistics or counted again in the career profile.
-
-- **Board texture and draw equity**  
-  Wet boards increase protection and reduce bluffing; dry boards enable more aggression.
-
-- **Balanced bluffing and bluff-catching**  
-  Bots do not only wait for value. They mix in bluffs and defend thin bluff-catch spots often enough to avoid becoming trivially exploitable.
-
-- **Uncapped checked ranges**  
-  A bot check after the flop does not automatically mean weakness. Strong value hands can sometimes
-  check, either to continue normally against pressure or to raise when an opponent bets into them on
-  the same street.
-
-- **Bet-size-aware defense**  
-  Bots react to bet size, pot odds, and minimum-defense pressure, so small and medium bets into
-  checked ranges are less automatically profitable.
-
-- **Marginal hands stay playable**  
-  Thin showdown hands, small made hands, and weaker draws are handled more carefully instead of
-  collapsing into automatic folds or automatic aggression.
-
-- **Controlled initiative (checked-to play)**  
-  When no one bets, bots selectively take the lead depending on position, board context, and opponent behavior.  
-  Weak or risky spots are filtered out to avoid over-aggression.
-
-- **Line consistency**  
-  Simple betting plans (c-bet, barrel) are carried across streets but can be aborted on bad runouts.
-
-- **Tournament-style preflop ranges and sizing**  
-  Preflop choices use position, hand family, blind context, and fixed tournament-style sizing for
-  opens, 3-bets, squeezes, and short-stack pressure.
-
-- **Strict guardrails**  
-  The system prevents unrealistic behavior:
-  - no folding premium preflop hands  
-  - no bluffing with made hands  
-  - no absurd folds of strong private hands  
-  - no broken multi-raise sequences  
-
----
-
-## 🧠 Design Philosophy
-
-- **Local-first**: Works without network once loaded.
-- **Optional back-end sync**: Core state is client-side, with best-effort syncing when available.
-- **Zero footprint**: No accounts, no sign-ups, no persistent cloud state.
-- **Focus on flow**: The app enforces rules and turn order so you can focus on the game.
-- **Tournament-style**: Progressive blinds keep games from stalling.
-
----
-
-## 🔎 How the Bots Are Tested
-
-Suppose a bot faces a bet on the turn and folds. Would calling have worked out better?
-The replay tool can return to that decision with the same cards, stacks and bets, then play
-out the rest of the hand both ways. Comparing many such hands helps separate a recurring
-mistake from a single unlucky river.
-
-The same game engine can also run thousands of tournaments without a browser. Strategy
-comparisons pair tournaments using the same random seed and rotate seats to account for
-position. Opponents range from tight, selective players to aggressive reraisers and players
-who call often. A change that works against one lineup can backfire against another.
-
-The analysis can use hidden cards after a tournament to measure how much equity a hand had.
-During play, each bot makes its decision using its own cards and what it can observe at the table.
-
----
-
-## 📋 Known Limitations
-
-- Live syncing is best-effort. If the backend is unreachable, players act on the shared table.
-- Saved games and player profiles are local to the same browser/device and apply only to Solo vs
-  Bots games. Profiles retain ten recent results plus career totals. Clearing browser data removes
-  the saved games and profile.
-- Keep seat links private. Anyone with the link can see that player’s cards and act for them.
-- The blind progression (formula-based increase every 6 hands) is not customizable.
 
 ---
 
