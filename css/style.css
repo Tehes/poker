@@ -1747,8 +1747,17 @@ MEDIA QUERIES
         font-size: 1rem;
     }
 
+    .seat .stack-visual {
+        --chip-size: 28px;
+        --stack-height: 52.5px;
+        --chip-step: calc((var(--stack-height) - var(--chip-size)) / 9);
+        height: var(--stack-height);
+        align-items: end;
+        top: 0;
+    }
+
     .chips .stack-visual img {
-        width: 28px;
+        width: var(--chip-size);
         margin: 0 8px 0 0;
     }
 
