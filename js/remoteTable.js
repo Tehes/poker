@@ -9,6 +9,8 @@ import {
 	clearChipTransferAnimation,
 	clearRenderedSeat,
 	clearWinnerReaction,
+	initAmountAnimations,
+	renderChipAmount,
 	renderChipStacks,
 	renderChipTransferAnimation,
 	renderCommunityCards,
@@ -113,7 +115,7 @@ function clearTable() {
 	clearChipTransferAnimation(tableRenderTarget);
 	seatRefs.forEach(clearRenderedSeat);
 	renderCommunityCards(communityCardSlots, []);
-	potEl.textContent = "0";
+	renderChipAmount(potEl, 0, { instant: true });
 }
 
 function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
@@ -153,7 +155,7 @@ function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
 	});
 	const remotePlayerRenderData = getRemotePlayerRenderData(playersPublic);
 	renderChipStacks(remotePlayerRenderData);
-	potEl.textContent = `${tableView.pot ?? 0}`;
+	renderChipAmount(potEl, tableView.pot ?? 0);
 	if (tableView.chipTransfer) {
 		renderChipTransferAnimation(tableRenderTarget, {
 			finalPot: tableView.pot ?? 0,
@@ -192,6 +194,7 @@ function init() {
 		},
 	});
 	setNotification(player ? "Loading table..." : "Missing table link.");
+	initAmountAnimations({ waitForFirstSync: true });
 }
 
 globalThis.remoteTable = {

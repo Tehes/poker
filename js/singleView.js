@@ -5,7 +5,7 @@ MODULE BOUNDARY: Synced Single-Seat Runtime
 import { createSeatActionControls } from "./shared/humanTurnController.js";
 import { connectPlayer } from "./shared/multiplayer.js";
 import { initSound, initSoundButton, playTurnChime } from "./shared/sound.js";
-import { renderChipStack, renderSeatBet } from "./shared/tableViewRenderer.js";
+import { initAmountAnimations, renderChipAmount, renderChipStack, renderSeatBet } from "./shared/tableViewRenderer.js";
 
 /* --------------------------------------------------------------------------------------------------
 Variables
@@ -61,6 +61,7 @@ function init() {
 	document.addEventListener("touchstart", function () {}, false);
 	actionControls.init();
 	clearSeat();
+	initAmountAnimations({ waitForFirstSync: true });
 	player = connectPlayer({
 		switchLink: singleSwitchLink,
 		onState: applyRemoteState,
@@ -97,14 +98,14 @@ function setChips(amount, roundBet, { pot, playersPublic = [] }) {
 	if (typeof amount === "number") {
 		const chipLeader = Math.max(amount, ...playersPublic.map((seat) => seat.chips));
 		renderChipStack(stackChipEls, amount, chipLeader);
-		chipsEl.textContent = amount;
+		renderChipAmount(chipsEl, amount);
 		chipRowEl.classList.remove("hidden");
 	}
 	if (typeof roundBet === "number") {
 		renderSeatBet(betEl, roundBet);
 	}
 	if (typeof pot === "number") {
-		potEl.textContent = pot;
+		renderChipAmount(potEl, pot);
 	}
 }
 

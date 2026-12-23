@@ -87,6 +87,8 @@ import {
 	clearSeatActionVisualState,
 	clearChipTransferAnimation,
 	clearRenderedSeat,
+	initAmountAnimations,
+	renderChipAmount,
 	renderChipStacks,
 	renderChipTransferAnimation,
 	renderCommunityCards as renderTableCommunityCards,
@@ -1000,6 +1002,7 @@ function continueSavedGame() {
 	removeSavedGameSnapshot();
 	closeResumeGameOverlay();
 	restoreSavedGame(snapshot);
+	initAmountAnimations();
 	trackSavedGameResume();
 	saveCurrentGameSnapshot();
 }
@@ -1430,12 +1433,15 @@ Render And Overlay Helpers
 ---------------------------------------------------------------------------------------------------*/
 
 function renderPot() {
-	potEl.textContent = gameState.pot;
+	renderChipAmount(potEl, gameState.pot);
 }
 
 function renderBlinds() {
 	if (tableBlinds) {
-		tableBlinds.textContent = `${gameState.smallBlind}/${gameState.bigBlind}`;
+		const { smallBlind, bigBlind } = gameState;
+		renderChipAmount(tableBlinds, smallBlind, {
+			format: (value) => `${value}/${value === smallBlind ? bigBlind : value * 2}`,
+		});
 	}
 }
 
@@ -2406,6 +2412,9 @@ function startGame() {
 			gameState.gameStarted = true;
 			setAnalyticsVisible(analyticsState, document.visibilityState === "visible", Date.now());
 			initStateSyncForGame();
+			if (!SPEED_MODE) {
+				initAmountAnimations();
+			}
 
 			preFlop();
 		} else {
@@ -3163,7 +3172,7 @@ function getChipTransferDurationMs(amount) {
 	if (isTurboPlaybackActive()) {
 		return FAST_FORWARD_CHIP_TRANSFER_DURATION;
 	}
-	return Math.min(Math.max(amount * 20, 300), 3000);
+	return Math.min(Math.max(amount * 5, 250), 750);
 }
 
 function buildChipTransferState(transferQueue) {

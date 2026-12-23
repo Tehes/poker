@@ -11,6 +11,10 @@ MODULE BOUNDARY: Shared Table View Renderer
 // DO NOT PUT HERE: Poker rules, sync payload shape, polling behavior, or visibility policy.
 
 const MAX_VISUAL_STACK_CHIPS = 10;
+const CHIP_STEP = 10;
+const COUNT_STEP_MS = 55;
+const MAX_COUNT_MS = 400;
+const amountCounters = new WeakMap();
 
 function getSeatEl(target) {
 	return target?.seatEl ?? target?.seat ?? null;
@@ -56,13 +60,6 @@ function cancelChipTransferTimer(target) {
 	target.chipTransferTimer = null;
 }
 
-function getChipTransferIncrement(amount, stepCount) {
-	if (!Number.isFinite(amount) || !Number.isFinite(stepCount) || stepCount <= 0) {
-		return 0;
-	}
-	return Math.floor(amount / stepCount);
-}
-
 function getPaidChipTransferAmount(transfer, startedAt, now) {
 	if (!transfer || !Number.isFinite(transfer.amount)) {
 		return 0;
@@ -88,9 +85,10 @@ function getPaidChipTransferAmount(transfer, startedAt, now) {
 		return amount;
 	}
 
-	const increment = getChipTransferIncrement(amount, stepCount);
 	const completedSteps = Math.min(stepCount, Math.floor(elapsed / stepDuration) + 1);
-	return Math.min(amount, increment * completedSteps);
+	return completedSteps === stepCount
+		? amount
+		: Math.floor(amount * completedSteps / (stepCount * CHIP_STEP)) * CHIP_STEP;
 }
 
 function getNextChipTransferUpdateAt(chipTransfer, now) {
@@ -136,6 +134,7 @@ function renderDisplayedChipTransferState(target, finalPot, players, chipTransfe
 	const transfers = Array.isArray(chipTransfer?.transfers) ? chipTransfer.transfers : [];
 	const startedAt = Number.isFinite(chipTransfer?.startedAt) ? chipTransfer.startedAt : 0;
 	const remainingBySeat = new Map();
+	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 	let remainingPot = 0;
 
 	transfers.forEach((transfer) => {
@@ -143,7 +142,7 @@ function renderDisplayedChipTransferState(target, finalPot, players, chipTransfe
 		if (amount <= 0) {
 			return;
 		}
-		const paidAmount = getPaidChipTransferAmount(transfer, startedAt, now);
+		const paidAmount = reducedMotion ? amount : getPaidChipTransferAmount(transfer, startedAt, now);
 		const remainingAmount = Math.max(0, amount - paidAmount);
 		if (remainingAmount === 0) {
 			return;
@@ -154,13 +153,13 @@ function renderDisplayedChipTransferState(target, finalPot, players, chipTransfe
 		remainingBySeat.set(seatIndex, (remainingBySeat.get(seatIndex) || 0) + remainingAmount);
 	});
 
-	potEl.textContent = `${finalPot + remainingPot}`;
+	renderChipAmount(potEl, finalPot + remainingPot, { instant: true });
 
 	const displayPlayers = players.map((player) => {
 		const remainingAmount = remainingBySeat.get(player.seatIndex) || 0;
 		const visibleChips = player.chips - remainingAmount;
 		if (player.totalEl) {
-			player.totalEl.textContent = `${visibleChips}`;
+			renderChipAmount(player.totalEl, visibleChips, { instant: true });
 		}
 		return {
 			chips: visibleChips,
@@ -312,6 +311,60 @@ export function showWinnerReaction(target, emoji = "", visibleUntil = 0) {
 	target.winnerReactionTimer = setTimeout(() => {
 		clearWinnerReaction(target);
 	}, remainingDuration);
+}
+
+export function initAmountAnimations({ waitForFirstSync = false } = {}) {
+	const amounts = document.querySelectorAll(".chips .total, #pot, #table-blinds");
+	amounts.forEach((el) => {
+		const value = waitForFirstSync ? null : Number.parseInt(el.textContent, 10);
+		amountCounters.set(el, { value, target: value, frame: 0 });
+	});
+}
+
+export function renderChipAmount(el, target, { instant = false, format = String } = {}) {
+	const counter = amountCounters.get(el);
+	if (!counter) {
+		el.textContent = format(target);
+		return;
+	}
+
+	// Remote updates can clear and redraw a seat while its count is in progress.
+	if (!instant && counter.target === target) {
+		el.textContent = format(counter.value);
+		return;
+	}
+	cancelAnimationFrame(counter.frame);
+	counter.target = target;
+	const start = counter.value;
+	const delta = target - start;
+	const steps = Math.ceil(Math.abs(delta) / CHIP_STEP);
+	if (instant || start === null || steps <= 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+		counter.value = target;
+		el.textContent = format(target);
+		return;
+	}
+
+	// Use the same frame clock for the stack and pot. Large bets can skip intermediate chips.
+	const duration = Math.min(MAX_COUNT_MS, (steps - 1) * COUNT_STEP_MS);
+	let startedAt;
+	let step = 0;
+	const tick = (now) => {
+		startedAt ??= now;
+		const elapsed = now - startedAt;
+		const due = 1 + Math.floor(elapsed / duration * (steps - 1));
+		// After a slow frame, keep small bets legible until the time limit.
+		step = duration < MAX_COUNT_MS && elapsed < MAX_COUNT_MS ? Math.min(step + 1, due) : due;
+		const value = step >= steps ? target : start + Math.sign(delta) * step * CHIP_STEP;
+		if (counter.value !== value) {
+			counter.value = value;
+			el.textContent = format(value);
+		}
+		if (step < steps) {
+			counter.frame = requestAnimationFrame(tick);
+		}
+	};
+	el.textContent = format(start);
+	counter.frame = requestAnimationFrame(tick);
 }
 
 export function renderNotificationBar(container, messages = [], fallbackText = "") {
@@ -610,7 +663,7 @@ export function renderHostSeat(seatRef, seatState = {}) {
 	}
 
 	seatRef.nameEl.textContent = seatState.name ?? "";
-	seatRef.totalEl.textContent = `${seatState.chips ?? 0}`;
+	renderChipAmount(seatRef.totalEl, seatState.chips ?? 0);
 	renderSeatBet(seatRef.betEl, seatState.roundBet ?? 0);
 	seatRef.dealerEl.classList.toggle("hidden", seatState.dealer !== true);
 	seatRef.smallBlindEl.classList.toggle("hidden", seatState.smallBlind !== true);
@@ -656,7 +709,7 @@ export function renderProjectedSeat(
 	seatRef.seatEl.classList.toggle("allin", publicSeat.allIn === true);
 	renderSeatWinnerState(seatRef, publicSeat.winner === true);
 	seatRef.nameEl.textContent = publicSeat.name;
-	seatRef.totalEl.textContent = `${publicSeat.chips}`;
+	renderChipAmount(seatRef.totalEl, publicSeat.chips);
 	renderSeatBet(seatRef.betEl, publicSeat.roundBet);
 	seatRef.dealerEl.classList.toggle("hidden", publicSeat.dealer !== true);
 	seatRef.smallBlindEl.classList.toggle("hidden", publicSeat.smallBlind !== true);
