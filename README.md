@@ -7,7 +7,7 @@ the middle of the table and let everyone use their phones for private cards and 
 playing from elsewhere can see the full table on their own screens. For a solo game, take a
 seat against bots that remember how you played in previous tournaments.
 
-![Six-player showdown where aces and threes beat jacks and threes](img/demo.png)
+![Showdown at a six-player table](img/demo.png)
 
 ## 🎮 Main Play Modes
 
@@ -33,8 +33,8 @@ Bots fill any seats you leave blank.
 ## 🎯 Key Features
 
 - **Adaptive opponents** – In solo play, bots combine what they observe at the table with your
-  play from up to ten previous tournaments. A habit like folding your big blind to frequent
-  raises can influence how often a bot tries to steal it.
+  play from up to ten previous tournaments. They adjust their betting decisions as they
+  learn how often you raise, call or fold.
 - **Mid-hand saves** – Pick up an unfinished solo game in the same browser, even if you left
   halfway through a betting round. The table restores the deck, bets and whose turn it was.
 - **Private cards and remote play** – Check your cards on your phone at a shared table,
@@ -54,7 +54,7 @@ Bots fill any seats you leave blank.
 
 | Multiplayer companion | Solo player profile |
 | :---: | :---: |
-| ![Private cards, a 120-chip call and the betting history](img/companion.png) | ![Tournament results and preflop statistics](img/profile.png) |
+| ![Private cards, betting controls and betting history](img/companion.png) | ![Tournament results and preflop statistics](img/profile.png) |
 
 *Both screenshots use example data.*
 
@@ -68,30 +68,23 @@ without a browser, so a tricky hand at the table can become a repeatable test.
 
 ### When can you raise again?
 
-Suppose Alex bets 100 chips. Bea goes all-in for 140, Chris calls 140 and Dani goes all-in
-for 200. Neither all-in individually raised the bet by a full 100 chips.
+Once you’ve acted in a betting round, you can raise again if the amount you now need to
+call is at least the size of the last full bet or raise. Several short all-ins can add up
+to a full raise for some players while leaving others with only the option to call or fold.
 
-| Player | Already in | Extra chips to call | Can raise again at 200? |
-| --- | ---: | ---: | --- |
-| Alex | 100 | 100 | Yes |
-| Chris | 140 | 60 | No, if Alex just calls |
-
-Alex now faces a full raise in total. Chris has already acted at 140 and faces only 60 more.
-The [betting logic](js/shared/actionModel.js) checks the increase each player faces against
-the size of the last full bet or raise. That’s why two players facing the same bet can have
-different options. The shared table and both phone views use the same calculation. When a
-raise is too small, the bet slider flags it in red and snaps to the minimum legal raise on release.
+The [betting logic](js/shared/actionModel.js) calculates that increase separately for each
+player. The shared table and both phone views use the same calculation. When a raise is too
+small, the bet slider flags it in red and snaps to the minimum legal raise on release.
 
 ### Who wins which chips?
 
-Three players reach showdown after committing 100, 250 and 400 chips. Each contributes
-100 to the **300-chip main pot**, so all three can win it. The two larger stacks have matched
-another 150 each and compete for a **300-chip side pot**. The remaining 150 go back to the
-biggest contributor. That refund doesn’t count as a win in the player’s stats.
+The engine builds the **main pot** and any **side pots** from each player’s total contribution
+to the hand. Once a player is all-in, any chips other players match above that amount go into
+side pots. The engine returns uncalled chips to the bettor and excludes them from winnings.
 
-The engine builds each pot from the amounts players contributed. Folded players leave their
-chips in the pot but lose their claim to it. When hands tie, the engine splits the pot in whole
-chip units and awards any odd chips to the winners in table order, starting left of the dealer.
+Each pot goes to the best hand among the players who contributed to it and stayed in the hand.
+Folded players leave their chips in the pot. When hands tie, the engine splits the pot evenly
+and awards any odd chips to the winners in table order, starting left of the dealer.
 
 ### From six players to heads-up
 
@@ -125,11 +118,10 @@ from the next hand onward.
 
 ### What if the connection drops during a bet?
 
-Imagine tapping **Call** just as your phone loses its connection. The host may have accepted the
-call even though the confirmation never reached your phone. Each action carries an ID and a
-token for that specific turn. On reconnect, the [multiplayer client](js/shared/multiplayer.js)
-can retry an unconfirmed action with the same ID if it’s still your turn. The host and server
-use the recorded result to keep a single call from moving chips twice.
+Each action carries an ID and a token for that specific turn. If the connection drops before
+confirmation arrives, the [multiplayer client](js/shared/multiplayer.js) can retry the action
+with the same ID on reconnect, provided it’s still your turn. The host and server use the
+recorded result to prevent the same bet from moving chips twice.
 
 ---
 
@@ -141,16 +133,9 @@ risk of elimination. The win percentages you see in TV Poker play no part in tho
 
 ### What do the hole cards add?
 
-Look at the showdown in the first screenshot. The board is **A♠ J♠ 3♥ 3♣ 2♦**. Both players
-show `2 Pair`, and everyone at the table can use the pair of threes.
-
-- Bot 1 holds **9♠ A♣** and makes aces and threes.
-- Bot 3 holds **J♣ 9♦** and makes jacks and threes.
-
-A bot deciding whether to call needs to know which pair its own cards made. On this board,
-any opponent holding an ace already beats Bot 3. That distinction matters especially when
-a bet gets expensive. The bots evaluate how much their private cards improve the board,
-including whether they pair a high or low board card and which draws are still possible.
+Because everyone shares the community cards, bots assess the extra strength their hole cards
+bring to a hand. When deciding whether to call, they consider whether they pair a high or low
+card on the board and which draws are still possible.
 
 ### Reading opponents across tournaments
 
@@ -159,14 +144,10 @@ point for reading your play. They combine observations from up to ten completed 
 with hands played in the current game. Resuming a save restores the same starting history.
 Each tournament contributes to your career totals only once.
 
-For example, when you’re heads-up and the bot has the small blind, it considers how often
-you’ve folded your big blind to a steal attempt. If you frequently give up the blind, the bot
-can open with a wider range. It waits for enough opportunities to judge the pattern and gives
-the evidence more weight as the sample grows.
-
-Bots also track how often opponents voluntarily enter a pot (VPIP), raise before the flop (PFR),
-fold, play aggressively and win at showdown. In a multiway pot, the group estimate includes
-only opponents still in the hand.
+Bots track how often opponents voluntarily enter a pot (VPIP), raise before the flop (PFR),
+fold, defend their blinds, play aggressively and win at showdown. They give these tendencies
+more weight as they observe more hands. In a multiway pot, the group estimate includes only
+opponents still in the hand.
 
 ### How a decision develops
 
@@ -193,29 +174,22 @@ It’s a rare glimpse of what was behind the bet.
 
 ## 🔎 How the Bots Are Tested
 
-Suppose a bot faces a bet on the turn and folds. Would calling have worked out better?
-The [replay tool](scripts/matchupReplay.js) can return to that decision with the same cards,
-stacks and bets, then play out the rest of the hand both ways. Comparing many such hands helps
-separate a recurring mistake from a single unlucky river.
+The [replay tool](scripts/matchupReplay.js) compares alternative decisions from the same
+starting point. It keeps the cards, stacks and bets identical up to the decision, then plays
+each alternative through to the end of the hand. Comparing outcomes across many hands helps
+distinguish recurring mistakes from bad luck.
 
 The same game engine can also run thousands of tournaments without a browser. Strategy
 comparisons pair tournaments using the same random seed and rotate seats to account for
 position. Opponents range from tight, selective players to aggressive reraisers and players
 who call often. A change that works against one lineup can backfire against another.
 
+The [batch analysis](scripts/docs/testing.md#reading-batch-results) shows how often bots fold,
+call or raise in similar situations. This can reveal changes in strategy even when overall
+win rates stay the same.
+
 The analysis can use hidden cards after a tournament to measure how much equity a hand had.
 During play, each bot makes its decision using its own cards and what it can observe at the table.
-
-One [paired-board experiment](scripts/docs/bot-tuning-learnings.md#2026-08-22-paired-board-private-pair-calls)
-tested the distinction in the opening screenshot. In a comparison of two 1,000-tournament
-batches, bots called less often when their hole cards paired a lower board card (80.5% down
-to 69.7%). When they paired the highest card, the call rate barely changed (82.2% to 81.7%).
-The overall call rate alone would have hidden that difference.
-
-The [batch analysis](scripts/speedmodeAnalysis.js) also flags decisions for review, including
-premium preflop folds, bluff raises with made hands and postflop all-in reraises with little
-apparent advantage. Reviewing the hand in context helps distinguish a bad decision from a
-sound play that triggered a warning.
 
 ---
 
