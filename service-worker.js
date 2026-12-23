@@ -14,7 +14,7 @@ function getProjectSlugFromSW() {
 }
 
 const PROJECT_SLUG = getProjectSlugFromSW();
-const VERSION = "2026-12-23-v11";
+const VERSION = "2026-12-23-v25";
 const CACHE_PREFIX = `${PROJECT_SLUG}-cache-`;
 const CACHE_NAME = `${CACHE_PREFIX}${VERSION}`;
 
@@ -35,6 +35,7 @@ const CORE_ASSETS = [
 	"./hole-cards.html",
 	"./remoteTable.html",
 	"./js/app.js",
+	"./js/lobby.js",
 	"./js/version.js",
 	"./js/analytics.js",
 	"./js/gameEngine.js",

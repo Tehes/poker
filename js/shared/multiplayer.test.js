@@ -1,5 +1,6 @@
 import { connectPlayer, createHostConnection, createSeatUrl } from "./multiplayer.js";
 import { buildSyncView } from "./syncViewModel.js";
+import { getSeatSlot } from "./tableViewRenderer.js";
 
 function assertEquals(actual, expected) {
 	if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -9,6 +10,19 @@ function assertEquals(actual, expected) {
 
 const tableId = "123456";
 const turn = { seatIndex: 2, turnToken: "first" };
+
+Deno.test("each player sits bottom center in the same clockwise order", () => {
+	for (let count = 2; count <= 6; count++) {
+		const indexes = Array.from({ length: count }, (_, index) => index);
+		for (const own of indexes) {
+			const slots = indexes.map((offset) => getSeatSlot((own + offset) % count, count, own));
+			assertEquals(slots[0], 4);
+			assertEquals(new Set(slots).size, count);
+			const clockwise = slots.map((slot) => (slot + 2) % 6);
+			assertEquals(clockwise, [...clockwise].sort());
+		}
+	}
+});
 
 Deno.test("the host publishes only human seats and keeps the turn out of the public table", () => {
 	const players = [["AS", "KS"], ["5H", "4C"], ["7D", "2S"]].map((holeCards, seatIndex) => ({
@@ -21,12 +35,17 @@ Deno.test("the host publishes only human seats and keeps the turn out of the pub
 		currentPhaseIndex: 0,
 		activeSeatIndex: 2,
 		players,
+		allPlayers: players,
 		pendingAction: turn,
 	});
 	assertEquals(view.turn, turn);
 	assertEquals(view.table.pendingAction, undefined);
 	assertEquals(view.seats.map((seat) => seat.seatIndex), [0, 2]);
 	assertEquals(view.seats[1].holeCards, ["7D", "2S"]);
+	const network = buildSyncView({ players, allPlayers: players, pendingAction: turn }, [], Date.now(), 0);
+	assertEquals(network.table.seatCount, 3);
+	assertEquals(network.seats.map((seat) => seat.seatIndex), [2]);
+	assertEquals(JSON.stringify(network).includes("AS"), false);
 	for (const player of view.table.playersPublic) {
 		assertEquals(player.publicHoleCards, [null, null]);
 		assertEquals(player.holeCards, undefined);
@@ -70,13 +89,48 @@ async function withSockets(run) {
 	}
 }
 
+Deno.test("the host waits for a confirmed lineup, including a reconnect during start", () =>
+	withSockets(async (sockets) => {
+		const starts = [];
+		const host = createHostConnection({
+			name: "Alice",
+			getView: () => ({ table: { pot: 30 }, seats: [], turn: null }),
+			onCreated: () => {},
+			onLobby: () => {},
+			onStarted: (lineup) => starts.push(lineup),
+			onPresence: () => {},
+		});
+		const first = sockets[0];
+		first.onopen();
+		first.receive({ type: "created", tableId, hostToken: "host" });
+		first.receive({ type: "lobby", revision: 1, names: ["Alice"], bots: 5 });
+		host.publish();
+		await Promise.resolve();
+		assertEquals(first.sent, [{ type: "create", name: "Alice" }]);
+		host.send({ type: "start", revision: 1 });
+		first.onclose({ code: 1006 });
+		globalThis.dispatchEvent(new Event("online"));
+		const second = sockets[1];
+		second.onopen();
+		assertEquals(second.sent[0], { type: "join", token: "host" });
+		const lineup = { names: ["Alice"], watching: false, bots: 5 };
+		second.receive({ type: "ready", lineup, revision: 0, pending: null, online: [] });
+		await Promise.resolve();
+		assertEquals(starts, [lineup]);
+		assertEquals(second.sent[1].type, "state");
+		host.close();
+		globalThis.dispatchEvent(new Event("online"));
+		assertEquals(sockets.length, 2);
+	}));
+
 Deno.test("host reconnect confirms a lost result without applying the bet twice", () =>
 	withSockets(async (sockets) => {
 		let pot = 30;
 		const host = createHostConnection({
-			seats: [0, 2],
+			name: "Alice",
 			getView: () => ({ table: { pot }, turn: pot === 30 ? turn : null }),
 			onCreated: () => {},
+			onStarted: () => {},
 			onPresence: () => {},
 			onAction: () => {
 				pot += 10;
@@ -86,8 +140,9 @@ Deno.test("host reconnect confirms a lost result without applying the bet twice"
 		});
 		const first = sockets[0];
 		first.onopen();
-		assertEquals(first.sent, [{ type: "create", seats: [0, 2] }]);
+		assertEquals(first.sent, [{ type: "create", name: "Alice" }]);
 		first.receive({ type: "created", tableId, hostToken: "host" });
+		first.receive({ type: "started", lineup: { names: ["Alice", "Bob", "Carol"], watching: false, bots: 0 } });
 		await Promise.resolve();
 		const action = { type: "action", id: "move", action: "call", ...turn };
 		first.receive(action);
@@ -110,22 +165,21 @@ Deno.test("host reconnect confirms a lost result without applying the bet twice"
 		assertEquals(second.sent[2].result, undefined);
 	}));
 
-Deno.test("player links reject malformed codes and still connect to existing UUID tables", () =>
+Deno.test("player links only accept six-digit table codes", () =>
 	withSockets((sockets) => {
 		const previousLocation = globalThis.location;
 		globalThis.location = new URL("https://tehes.github.io/poker/remoteTable.html");
 		globalThis.history = { state: { seatToken: "secret" } };
 		try {
 			const options = { switchLink: { href: "hole-cards.html" }, onDisconnect: () => {} };
-			for (const invalid of ["012345", "12345", "1234567", "12345a"]) {
+			for (const invalid of ["012345", "12345", "1234567", "12345a", "00000000-0000-4000-8000-000000000001"]) {
 				location.searchParams.set("tableId", invalid);
 				assertEquals(connectPlayer(options), null);
 			}
-			const originalId = "00000000-0000-4000-8000-000000000001";
-			location.searchParams.set("tableId", originalId);
+			location.searchParams.set("tableId", tableId);
 			connectPlayer(options);
 			assertEquals(sockets.length, 1);
-			assertEquals(new URL(sockets[0].url).pathname, `/${originalId}`);
+			assertEquals(new URL(sockets[0].url).pathname, `/${tableId}`);
 		} finally {
 			globalThis.location = previousLocation;
 			delete globalThis.history;

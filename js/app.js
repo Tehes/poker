@@ -74,10 +74,9 @@ import {
 	readPlayerProfile,
 	savePlayerProfileResult,
 } from "./playerProfile.js";
-import QrCreator from "./qr-creator.js";
+import { initLobby } from "./lobby.js";
 import { getPlayerActionState } from "./shared/actionModel.js";
 import { createHumanTurnController } from "./shared/humanTurnController.js";
-import { createHostConnection, createSeatUrl } from "./shared/multiplayer.js";
 import { initSound, initSoundButton, playTurnChime } from "./shared/sound.js";
 import {
 	buildPublicPlayerView,
@@ -87,6 +86,7 @@ import {
 	clearSeatActionVisualState,
 	clearChipTransferAnimation,
 	clearRenderedSeat,
+	getSeatSlot,
 	initAmountAnimations,
 	renderChipAmount,
 	renderChipStacks,
@@ -121,7 +121,7 @@ const newRoundCountdownValue = document.querySelector(
 const newRoundCancelButton = document.querySelector("#new-round-cancel-button");
 const instructionsButton = document.querySelector("#instructions-button");
 const rotateIcons = document.querySelectorAll(".seat .rotate");
-const closeButtons = document.querySelectorAll(".close");
+const lobbyPanel = document.querySelector("#lobby");
 const notification = document.querySelector("#notification");
 const foldButton = document.querySelector("#fold-button");
 const actionButton = document.querySelector("#action-button");
@@ -194,13 +194,9 @@ const seatRefs = Array.from(document.querySelectorAll(".seat")).map((
 	smallBlindEl: seatEl.querySelector(".small-blind"),
 	bigBlindEl: seatEl.querySelector(".big-blind"),
 	rotateEl: seatEl.querySelector(".rotate"),
-	closeEl: seatEl.querySelector(".close"),
 	winProbabilityEl: seatEl.querySelector(".win-probability"),
 	handStrengthEl: seatEl.querySelector(".hand-strength"),
 	cardEls: seatEl.querySelectorAll(".card"),
-	qrContainer: seatEl.querySelector(".qr"),
-	qrLink: seatEl.querySelector(".qr-link"),
-	remoteLink: seatEl.querySelector(".remote-table-link"),
 	presenceEl: seatEl.querySelector(".presence"),
 	winnerReactionEl: seatEl.querySelector(".winner-reaction"),
 	winnerReactionTimer: null,
@@ -286,11 +282,12 @@ if (SPEED_MODE) {
 }
 
 const PRESENCE_ACTIVE_WINDOW = 15000;
-const seatTokens = new Map();
+let lobbyOpen = !SPEED_MODE;
+let localSeatIndex = null;
 // Only seats that have joined are tracked. A null timestamp means the seat is online.
 const disconnectedAt = new Map();
 let presenceTimer = null;
-let tableId = null;
+
 let multiplayer = null;
 let runoutPhaseTimer = null;
 let chipTransferFinishTimer = null;
@@ -553,7 +550,7 @@ function createSavedGameSnapshot() {
 		schemaVersion: SAVED_GAME_SCHEMA_VERSION,
 		savedAt: Date.now(),
 		appVersion: APP_VERSION,
-		tableId,
+		tableId: null,
 		runtimeState: {
 			totalHands,
 			hadHumansAtStart,
@@ -857,7 +854,6 @@ function renderRestoredGameState() {
 		renderSeatSetupState(seatRef, {
 			visible: false,
 			isBot: false,
-			nameEditable: false,
 			controlsVisible: false,
 		});
 	});
@@ -867,21 +863,9 @@ function renderRestoredGameState() {
 		renderSeatSetupState(getSeatRef(player), {
 			visible: true,
 			isBot: player.isBot,
-			nameEditable: false,
 			controlsVisible: false,
 		});
 		renderPlayerSeat(player);
-		if (
-			!player.isBot &&
-			gameState.handInProgress &&
-			!gameState.openCardsMode &&
-			!player.folded &&
-			player.holeCards.every(Boolean)
-		) {
-			showPlayerQr(player);
-		} else {
-			hidePlayerQr(player);
-		}
 	});
 
 	renderPot();
@@ -891,16 +875,11 @@ function renderRestoredGameState() {
 	updateFastForwardButton();
 	renderStatsOverlay();
 	syncLogUi();
-	instructionsButton.classList.add("hidden");
+
 	startButton.classList.toggle("hidden", gameState.handInProgress === true);
 	if (!gameState.handInProgress) {
 		setStartButtonLabel("New Round");
 	}
-}
-
-function restoreTableUrl(savedTableId) {
-	tableId = typeof savedTableId === "string" && savedTableId ? savedTableId : null;
-	syncTableUrlWithState();
 }
 
 function resumeRestoredFlow(flowState = {}) {
@@ -963,7 +942,6 @@ function restoreSavedGame(snapshot) {
 		}
 	}
 	saveCompletedSoloTournament();
-	restoreTableUrl(snapshot.tableId);
 	renderRestoredGameState();
 	syncRuntimePlayback();
 	resumeRestoredFlow(snapshot.flowState);
@@ -1000,6 +978,8 @@ function continueSavedGame() {
 		return;
 	}
 	removeSavedGameSnapshot();
+	lobbyOpen = false;
+	humanTurnController.init();
 	closeResumeGameOverlay();
 	restoreSavedGame(snapshot);
 	initAmountAnimations();
@@ -1227,8 +1207,9 @@ function buildPlayerSeatState(
 	player,
 	communityCards = getCommunityCardCodes(),
 ) {
+	// The host sees their cards locally. Never mark them face up in the shared game state.
 	const publicPlayerView = buildPublicPlayerView(
-		player,
+		multiplayer && player.seatIndex === localSeatIndex ? { ...player, visibleHoleCards: [true, true] } : player,
 		communityCards,
 		gameState,
 	);
@@ -1270,15 +1251,13 @@ function renderPlayerPresence(player) {
 		return;
 	}
 
-	const { presenceEl, qrContainer } = getSeatRef(player);
+	const { presenceEl } = getSeatRef(player);
 	const joined = disconnectedAt.has(player.seatIndex);
 	const visible = joined && gameState.handInProgress && !player.visibleHoleCards.some(Boolean) &&
 		getCurrentPhase(gameState.currentPhaseIndex) !== "showdown";
 	presenceEl.classList.toggle("hidden", !visible);
-	qrContainer.classList.toggle("joined", joined);
 
 	if (!visible) {
-		qrContainer.classList.remove("show-join-links");
 		return;
 	}
 
@@ -1295,11 +1274,6 @@ function renderPlayerPresence(player) {
 		age = `${minutes}m`;
 	}
 	presenceEl.textContent = active ? "Active" : age;
-	presenceEl.disabled = active || qrContainer.classList.contains("hidden");
-	presenceEl.title = presenceEl.disabled ? "" : "Show join links";
-	if (active) {
-		qrContainer.classList.remove("show-join-links");
-	}
 }
 
 function renderPlayerResolvedAction(player) {
@@ -1346,45 +1320,6 @@ function setPlayerSeatName(player, text) {
 		return;
 	}
 	nameEl.textContent = text;
-}
-
-function showPlayerQr(player) {
-	const token = seatTokens.get(player.seatIndex);
-	if (!token) {
-		return;
-	}
-
-	const seatRef = getSeatRef(player);
-	const url = createSeatUrl("hole-cards.html", tableId, token);
-	seatRef.qrContainer.classList.remove("hidden");
-	seatRef.qrLink.replaceChildren();
-	seatRef.qrLink.href = url;
-	QrCreator.render({
-		text: url,
-		size: 200,
-		fill: "#333",
-		background: "#fff",
-		radius: 0,
-	}, seatRef.qrLink);
-
-	seatRef.remoteLink.href = createSeatUrl("remoteTable.html", tableId, token);
-	seatRef.remoteLink.classList.remove("hidden");
-	renderPlayerPresence(player);
-}
-
-function hidePlayerQr(player) {
-	const seatRef = getSeatRef(player);
-	if (!seatRef?.qrContainer || !seatRef.qrLink || !seatRef.remoteLink) {
-		return;
-	}
-
-	seatRef.qrContainer.classList.add("hidden");
-	seatRef.qrContainer.classList.remove("show-join-links");
-	seatRef.qrLink.replaceChildren();
-	seatRef.qrLink.removeAttribute("href");
-	seatRef.remoteLink.removeAttribute("href");
-	seatRef.remoteLink.classList.add("hidden");
-	renderPlayerPresence(player);
 }
 
 function resetPlayerRoundBet(player) {
@@ -1567,7 +1502,8 @@ function syncOverlayBackdrop() {
 	const isOverlayOpen = Object.values(overlays).some(({ el }) =>
 		el && !el.classList.contains("hidden")
 	);
-	overlayBackdrop.classList.toggle("hidden", !isOverlayOpen);
+	lobbyPanel.classList.toggle("hidden", !lobbyOpen || isOverlayOpen);
+	overlayBackdrop.classList.toggle("hidden", !lobbyOpen && !isOverlayOpen);
 }
 
 function isBlockingOverlayOpen() {
@@ -1993,16 +1929,6 @@ function trackUnfinishedExit() {
 	});
 }
 
-function syncTableUrlWithState() {
-	const tableUrl = new URL(globalThis.location.href);
-	if (tableId === null) {
-		tableUrl.searchParams.delete("tableId");
-	} else {
-		tableUrl.searchParams.set("tableId", tableId);
-	}
-	globalThis.history.replaceState(null, "", tableUrl.toString());
-}
-
 function updatePresence(online) {
 	const now = Date.now();
 	for (const seatIndex of online) {
@@ -2025,43 +1951,8 @@ function refreshPresenceBadges() {
 	}
 }
 
-function initStateSyncForGame() {
-	tableId = null;
-	syncTableUrlWithState();
-	const humans = gameState.players.filter((player) => !player.isBot);
-	if (humans.length < 2) {
-		return;
-	}
-
-	multiplayer = createHostConnection({
-		seats: humans.map((player) => player.seatIndex),
-		getView: () => buildSyncView(gameState, notifArr.slice(0, MAX_ITEMS)),
-		onCreated: (id, seats) => {
-			tableId = id;
-			syncTableUrlWithState();
-			for (const { seatIndex, token } of seats) {
-				seatTokens.set(seatIndex, token);
-			}
-			// Cards may already have been dealt while the socket was opening.
-			if (
-				!gameState.handInProgress || gameState.openCardsMode ||
-				getCurrentPhase(gameState.currentPhaseIndex) === "showdown"
-			) {
-				return;
-			}
-			for (const player of gameState.players) {
-				if (!player.isBot && !player.visibleHoleCards.some(Boolean)) {
-					showPlayerQr(player);
-				}
-			}
-		},
-		onPresence: updatePresence,
-		onAction: humanTurnController.submitRemoteAction,
-	});
-}
-
 function setPendingAction(player) {
-	if (!multiplayer || player.isBot || player.folded || player.allIn) {
+	if (!multiplayer || player.seatIndex === localSeatIndex || player.isBot || player.folded || player.allIn) {
 		clearPendingAction();
 		return null;
 	}
@@ -2093,11 +1984,7 @@ const humanTurnController = createHumanTurnController({
 	incrementButton: amountIncrementButton,
 	actionStep: CHIP_UNIT,
 	onControlsHidden: updateFastForwardButton,
-	onNewTurn: () => {
-		if (!multiplayer) {
-			playTurnChime();
-		}
-	},
+	onNewTurn: playTurnChime,
 	setActiveTurnPlayer,
 	setPendingAction,
 	clearPendingAction,
@@ -2122,7 +2009,6 @@ function getCommunityCardCodes() {
 function revealActiveHoleCards() {
 	gameState.players.filter((p) => !p.folded).forEach((p) => {
 		revealPlayerHoleCards(p);
-		hidePlayerQr(p);
 	});
 	updateHandStrengthDisplays();
 }
@@ -2149,7 +2035,6 @@ function applyBotReveal(player, revealDecision) {
 		player,
 		player.holeCards.map((cardCode) => revealedCards.has(cardCode)),
 	);
-	hidePlayerQr(player);
 	updateHandStrengthDisplays();
 }
 
@@ -2376,92 +2261,45 @@ function computeSpectatorWinProbabilities(reason = "") {
 Game Setup And Hand Lifecycle
 ---------------------------------------------------------------------------------------------------*/
 
-function startGame() {
-	if (!gameState.gameStarted) {
-		resetRuntimeFastForward();
-		totalHands = 0;
-		gameState.handId = 0;
-		gameState.nextDecisionId = 1;
-		gameState.blindLevel = 0;
-		gameState.smallBlind = INITIAL_SMALL_BLIND;
-		gameState.bigBlind = INITIAL_BIG_BLIND;
-		gameState.lastRaise = INITIAL_BIG_BLIND;
-		gameState.handInProgress = false;
-		createPlayers();
-		hadHumansAtStart = gameState.players.some((p) => !p.isBot);
-		analyticsState = createAnalyticsState(gameState.players);
-		currentGameSaveEligible = hasExactlyOneHumanPlayer(gameState.players);
-		currentTournamentId = currentGameSaveEligible && !SPEED_MODE ? crypto.randomUUID() : null;
-		currentTournamentResultSaved = false;
-		if (currentGameSaveEligible && !SPEED_MODE) {
-			const human = gameState.allPlayers.find((player) => !player.isBot);
-			human.readHistory = playerProfile ? getPlayerReadHistory(playerProfile, currentTournamentId) : null;
-		}
-		exitEventSent = false;
-
-		if (gameState.players.length > 1) {
-			seatRefs.forEach((seatRef) =>
-				renderSeatSetupState(seatRef, {
-					nameEditable: false,
-					controlsVisible: false,
-				})
-			);
-			startButton.classList.add("hidden");
-			instructionsButton.classList.add("hidden");
-			closeAllOverlays();
-			gameState.gameStarted = true;
-			setAnalyticsVisible(analyticsState, document.visibilityState === "visible", Date.now());
-			initStateSyncForGame();
-			if (!SPEED_MODE) {
-				initAmountAnimations();
-			}
-
-			preFlop();
-		} else {
-			hadHumansAtStart = false;
-			currentGameSaveEligible = false;
-			seatRefs.forEach((seatRef) => {
-				if (seatRef.nameEl.textContent === "") {
-					renderSeatSetupState(seatRef, { visible: true });
-				}
-			});
-			gameState.players = [];
-			gameState.allPlayers = [];
-			enqueueNotification("Not enough players");
-		}
-	} else {
-		// New Round
-		preFlop();
+function startGame(lineup, connection = null) {
+	lobbyOpen = false;
+	multiplayer = connection;
+	localSeatIndex = lineup.watching ? null : 0;
+	humanTurnController.init();
+	resetRuntimeFastForward();
+	createPlayers(lineup);
+	hadHumansAtStart = lineup.names.length > 0;
+	analyticsState = createAnalyticsState(gameState.players);
+	if (multiplayer) {
+		analyticsState.mode = "multiplayer";
 	}
+	currentGameSaveEligible = !multiplayer && hasExactlyOneHumanPlayer(gameState.players);
+	if (currentGameSaveEligible) {
+		currentTournamentId = crypto.randomUUID();
+		const human = gameState.allPlayers.find((player) => !player.isBot);
+		human.readHistory = playerProfile ? getPlayerReadHistory(playerProfile, currentTournamentId) : null;
+	}
+	closeAllOverlays();
+	gameState.gameStarted = true;
+	setAnalyticsVisible(analyticsState, document.visibilityState === "visible", Date.now());
+	if (!SPEED_MODE) {
+		initAmountAnimations();
+	}
+	preFlop();
 }
 
-function createPlayers() {
-	gameState.players = [];
-	gameState.allPlayers = [];
-	let botIndex = 1;
+function createPlayers({ names, bots, watching }) {
+	const seatCount = names.length + bots;
 	for (const seatRef of seatRefs) {
-		seatRef.playerSeatIndex = null;
-		seatRef.clearActionLabelState = null;
-		seatRef.clearWinnerReactionState = null;
-		if (seatRef.seatEl.classList.contains("hidden")) {
-			continue;
-		}
-		if (seatRef.nameEl.textContent.trim() === "") {
-			seatRef.nameEl.textContent = `Bot ${botIndex++}`;
-			renderSeatSetupState(seatRef, { isBot: true });
-		} else {
-			renderSeatSetupState(seatRef, { isBot: false });
-		}
+		renderSeatSetupState(seatRef, { visible: false, controlsVisible: watching && multiplayer !== null });
 	}
-
-	const activeSeatRefs = seatRefs.filter((seatRef) =>
-		!seatRef.seatEl.classList.contains("hidden")
-	);
-	for (const seatRef of activeSeatRefs) {
-		const seatIndex = gameState.players.length;
+	for (let seatIndex = 0; seatIndex < seatCount; seatIndex++) {
+		const seatRef = seatRefs[getSeatSlot(seatIndex, seatCount)];
+		const isBot = seatIndex >= names.length;
+		renderSeatSetupState(seatRef, { visible: true, isBot });
 		const playerState = {
-			name: seatRef.nameEl.textContent,
-			isBot: seatRef.seatEl.classList.contains("bot"),
+			name: isBot ? `Bot ${seatIndex - names.length + 1}` : names[seatIndex],
+			isBot,
 			seatSlot: seatRef.seatSlot,
 			winnerReactionEmoji: "",
 			winnerReactionUntil: 0,
@@ -2601,11 +2439,6 @@ function dealCards() {
 
 	dealPlan.dealtPlayers.forEach(({ player }) => {
 		renderPlayerHoleCards(player);
-		if (!player.isBot && !gameState.openCardsMode) {
-			showPlayerQr(player);
-		} else {
-			hidePlayerQr(player);
-		}
 	});
 }
 
@@ -2630,12 +2463,15 @@ function preFlop() {
 	const nextHandPlan = createNextHandTransitionPlan(gameState, totalHands + 1);
 	applyPlayerPatches(nextHandPlan.playerPatches);
 	applyGameStatePatch(nextHandPlan.gameStatePatch);
+	if (multiplayer) {
+		// Even the last remaining human has private cards at a networked table.
+		gameState.openCardsMode = false;
+	}
 
 	nextHandPlan.playerPatches.forEach(({ player }) => {
 		clearPlayerWinnerReaction(player);
 		renderPlayerSeat(player);
 		renderPlayerHoleCards(player);
-		hidePlayerQr(player);
 	});
 	setCommunityCards(gameState.communityCards);
 
@@ -2948,9 +2784,6 @@ function applyTurnAction(player, actionRequest) {
 		resolvedAction.amount,
 		resolvedAction.actionMeta,
 	);
-	if (resolvedAction.action === "fold" && !multiplayer) {
-		hidePlayerQr(player);
-	}
 	return resolvedAction;
 }
 
@@ -3357,7 +3190,6 @@ function doShowdown() {
 		renderPlayerSeat(player);
 	});
 	if (commitPlan.revealPlayers.length > 0) {
-		gameState.players.forEach(hidePlayerQr);
 		updateHandStrengthDisplays();
 	}
 	commitPlan.mainPotWinners.forEach((player) => {
@@ -3381,8 +3213,6 @@ function doShowdown() {
 					revealDecision.codes.map(formatCardLabel).join(" ")
 				}`,
 			);
-		} else if (!multiplayer) {
-			hidePlayerQr(uncontestedWinner);
 		}
 		triggerMainPotWinnerReactions({
 			activePlayerCount: activePlayers.length,
@@ -3469,12 +3299,6 @@ function rotateSeat(ev) {
 	renderSeatRotation(seatRef, rotation + 90);
 }
 
-function deletePlayer(ev) {
-	const seatEl = ev.currentTarget.closest(".seat");
-	const seatRef = seatRefs.find((currentSeatRef) => currentSeatRef.seatEl === seatEl);
-	renderSeatSetupState(seatRef, { visible: false });
-}
-
 /* --------------------------------------------------------------------------------------------------
 App Bootstrap And Public API
 ---------------------------------------------------------------------------------------------------*/
@@ -3507,7 +3331,13 @@ function init() {
 			closeAllOverlays();
 		}
 	}, false);
-	startButton.addEventListener("click", startGame, false);
+	startButton.addEventListener("click", () => {
+		if (SPEED_MODE && !gameState.gameStarted) {
+			startGame({ names: [], bots: 6, watching: false });
+		} else if (gameState.gameStarted) {
+			preFlop();
+		}
+	});
 	newRoundCancelButton.addEventListener(
 		"click",
 		cancelNewRoundCountdown,
@@ -3576,7 +3406,6 @@ function init() {
 		},
 		false,
 	);
-	humanTurnController.init();
 	renderPot();
 	renderBlinds();
 	renderTableCommunityCards(communityCardSlots, gameState.communityCards);
@@ -3584,24 +3413,32 @@ function init() {
 	for (const rotateIcon of rotateIcons) {
 		rotateIcon.addEventListener("click", rotateSeat, false);
 	}
-	for (const closeButton of closeButtons) {
-		closeButton.addEventListener("click", deletePlayer, false);
-	}
-	for (const { presenceEl, qrContainer } of seatRefs) {
-		presenceEl.addEventListener("click", () => {
-			qrContainer.classList.toggle("show-join-links");
-		});
-	}
 
 	if (!SPEED_MODE) {
 		const storage = getLocalStorage();
 		playerProfile = storage ? readPlayerProfile(storage) : null;
 		syncLogUi();
+		initLobby({
+			hostOptions: {
+				getView: () => buildSyncView(gameState, notifArr.slice(0, MAX_ITEMS), Date.now(), localSeatIndex),
+				onPresence: updatePresence,
+				onAction: humanTurnController.submitRemoteAction,
+			},
+			onStart: startGame,
+			onGuest: () => {
+				lobbyOpen = false;
+				tableBlinds.hidden = true;
+				syncOverlayBackdrop();
+			},
+			onHome: () => {
+				const savedGameSnapshot = readSavedGameSnapshot();
+				if (savedGameSnapshot) {
+					openResumeGameOverlay(savedGameSnapshot);
+				}
+			},
+		});
 	}
-	const savedGameSnapshot = readSavedGameSnapshot();
-	if (savedGameSnapshot) {
-		openResumeGameOverlay(savedGameSnapshot);
-	}
+	syncOverlayBackdrop();
 
 	initServiceWorker({
 		useServiceWorker: USE_SERVICE_WORKER,

@@ -10,9 +10,21 @@ Version log writing guide:
 - Add optional contributor credits as dedicated metadata instead of release notes.
 */
 
-export const APP_VERSION = "2.0.0";
+export const APP_VERSION = "2.1.0";
 
 export const VERSION_LOG = [
+	{
+		version: "2.1.0",
+		date: "2026-12-23",
+		title: "The new poker lobby",
+		notes: [
+			"Start a solo game against one to five bots.",
+			"Invite friends with a link, QR code or six-digit table code.",
+			"See who’s joined and adjust the number of bots before the first hand.",
+			"Join a game as a spectator, even after play has started.",
+		],
+		estimated: false,
+	},
 	{
 		version: "2.0.0",
 		date: "2026-12-22",

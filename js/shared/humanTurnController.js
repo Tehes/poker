@@ -410,7 +410,6 @@ export function createHumanTurnController({
 	function runHumanTurn({ player, cycles, nextPlayer }) {
 		releaseActiveTurn({ clearPending: true });
 		setActiveTurnPlayer(player);
-		onNewTurn?.(player);
 
 		const turnState = {
 			player,
@@ -424,7 +423,11 @@ export function createHumanTurnController({
 		};
 		turnState.pendingAction = setPendingAction(player);
 		activeTurnState = turnState;
+		if (turnState.pendingAction) {
+			return;
+		}
 
+		onNewTurn?.(player);
 		turnActionUi.show(turnState.actionState, {
 			resetAmount: true,
 			enabled: true,

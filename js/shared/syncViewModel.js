@@ -153,7 +153,7 @@ function buildSeatView(player, communityCards, gameState) {
 	};
 }
 
-export function buildSyncView(gameState, notifications = [], now = Date.now()) {
+export function buildSyncView(gameState, notifications = [], now = Date.now(), localSeatIndex = null) {
 	const communityCards = Array.isArray(gameState?.communityCards)
 		? gameState.communityCards.slice()
 		: [];
@@ -162,6 +162,7 @@ export function buildSyncView(gameState, notifications = [], now = Date.now()) {
 	return {
 		table: {
 			phase: getCurrentPhase(gameState.currentPhaseIndex),
+			seatCount: gameState.allPlayers.length,
 			pot: gameState.pot,
 			activeSeatIndex: gameState.activeSeatIndex,
 			communityCards,
@@ -171,7 +172,7 @@ export function buildSyncView(gameState, notifications = [], now = Date.now()) {
 			),
 			chipTransfer: buildPublicChipTransferState(gameState),
 		},
-		seats: players.filter((player) => !player.isBot).map((player) =>
+		seats: players.filter((player) => !player.isBot && player.seatIndex !== localSeatIndex).map((player) =>
 			buildSeatView(player, communityCards, gameState)
 		),
 		turn: gameState.pendingAction ? { ...gameState.pendingAction } : null,

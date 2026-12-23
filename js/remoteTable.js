@@ -9,6 +9,7 @@ import {
 	clearChipTransferAnimation,
 	clearRenderedSeat,
 	clearWinnerReaction,
+	getSeatSlot,
 	initAmountAnimations,
 	renderChipAmount,
 	renderChipStacks,
@@ -61,6 +62,8 @@ const seatRefs = Array.from(document.querySelectorAll(".seat")).map((seatEl, sea
 }));
 const DEFAULT_NOTIFICATION = "Waiting for updates...";
 let player = null;
+let ownSeatIndex = null;
+let seatCount = null;
 const actionControls = createSeatActionControls({
 	switchLink: remoteSwitchLink,
 	sendAction: (turnToken, request) => player.sendAction(turnToken, request),
@@ -87,10 +90,10 @@ function renderNotifications(messages = []) {
 }
 
 function findSeatRef(publicSeat) {
-	if (typeof publicSeat?.seatSlot === "number" && seatRefs[publicSeat.seatSlot]) {
-		return seatRefs[publicSeat.seatSlot];
+	if (ownSeatIndex !== null) {
+		return seatRefs[getSeatSlot(publicSeat.seatIndex, seatCount, ownSeatIndex)];
 	}
-	return seatRefs.find((seatRef) => seatRef.seatSlot === publicSeat?.seatIndex) ?? null;
+	return seatRefs[publicSeat.seatSlot];
 }
 
 function getRemotePlayerRenderData(playersPublic = []) {
@@ -118,13 +121,11 @@ function clearTable() {
 	renderChipAmount(potEl, 0, { instant: true });
 }
 
-function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
-	if (!seatView) {
-		clearTable();
-		setNotification("Seat unavailable.");
-		return;
+export function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
+	seatCount = tableView.seatCount;
+	if (seatView) {
+		ownSeatIndex = seatView.seatIndex;
 	}
-
 	const playersPublic = Array.isArray(tableView.playersPublic) ? tableView.playersPublic : [];
 	seatRefs.forEach(clearRenderedSeat);
 	playersPublic.forEach((publicSeat) => {
@@ -135,7 +136,7 @@ function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
 
 		renderProjectedSeat(seatRef, publicSeat, {
 			activeSeatIndex: tableView.activeSeatIndex,
-			ownSeatIndex: seatView.seatIndex,
+			ownSeatIndex,
 			ownSeatView: seatView,
 		});
 		renderSeatActionLabel(seatRef, {
@@ -166,13 +167,41 @@ function applyRemoteState({ table: tableView, seat: seatView, turn }, enabled) {
 		clearChipTransferAnimation(tableRenderTarget);
 	}
 	renderCommunityCards(communityCardSlots, tableView.communityCards);
-	actionControls.render(seatView, turn, enabled);
+	if (seatView) {
+		actionControls.render(seatView, turn, enabled);
+	} else {
+		actionControls.hide();
+	}
 	renderNotifications(tableView.notifications);
 }
 
 /* --------------------------------------------------------------------------------------------------
 Bootstrap
 ---------------------------------------------------------------------------------------------------*/
+
+export function startGuestTable(connection, switchUrl) {
+	player = connection;
+	document.body.id = "remote-table";
+	if (switchUrl) {
+		remoteSwitchLink.href = switchUrl;
+	} else {
+		for (const seat of seatRefs) {
+			seat.seatEl.querySelector(".rotate").classList.remove("hidden");
+		}
+	}
+	actionControls.init();
+	initAmountAnimations({ waitForFirstSync: true });
+}
+
+export function disconnectGuest(closed) {
+	if (closed) {
+		clearTable();
+		setNotification("Table unavailable.");
+	} else {
+		actionControls.hide();
+		setNotification("Connection lost.");
+	}
+}
 
 function init() {
 	initSound();
@@ -183,22 +212,13 @@ function init() {
 		switchLink: remoteSwitchLink,
 		onState: applyRemoteState,
 		onActionError: () => setNotification("Action request failed."),
-		onDisconnect: (closed) => {
-			if (closed) {
-				clearTable();
-				setNotification("Table unavailable.");
-			} else {
-				actionControls.hide();
-				setNotification("Connection lost.");
-			}
-		},
+		onDisconnect: disconnectGuest,
 	});
 	setNotification(player ? "Loading table..." : "Missing table link.");
 	initAmountAnimations({ waitForFirstSync: true });
 }
 
-globalThis.remoteTable = {
-	init,
-};
-
-remoteTable.init();
+if (document.body.id === "remote-table") {
+	globalThis.remoteTable = { init };
+	init();
+}

@@ -5,11 +5,12 @@ WebSocket transport for the shared table and both player views
 const ENDPOINT = "wss://poker.tehes.workers.dev";
 const HEARTBEAT_INTERVAL = 25000;
 const RESPONSE_TIMEOUT = 12000;
-const TABLE_ID = /^(?:[1-9]\d{5}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const TABLE_ID = /^[1-9]\d{5}$/;
 
-function connect({ session, seats, onMessage, onDisconnect }) {
+function connect({ session, onMessage, onDisconnect }) {
 	let socket = null;
 	let connected = false;
+	let established = false;
 	const lifecycle = new AbortController();
 	const { signal } = lifecycle;
 	let attempts = 0;
@@ -31,7 +32,17 @@ function connect({ session, seats, onMessage, onDisconnect }) {
 		}
 	}
 
+	function close() {
+		lifecycle.abort();
+		disconnect();
+	}
+
 	function retry() {
+		if (!established && !session.token) {
+			close();
+			onDisconnect(true, "Connection failed");
+			return;
+		}
 		disconnect();
 		onDisconnect(false);
 		reconnectTimer = setTimeout(open, Math.min(1000 * 2 ** attempts++, 30000));
@@ -50,9 +61,9 @@ function connect({ session, seats, onMessage, onDisconnect }) {
 		socket = new WebSocket(`${ENDPOINT}/${session.tableId ?? "new"}`);
 		deadline = setTimeout(retry, RESPONSE_TIMEOUT);
 		socket.onopen = () => {
-			socket.send(JSON.stringify(
-				session.tableId ? { type: "join", token: session.token } : { type: "create", seats },
-			));
+			const { tableId, token, name, watching } = session;
+			const hello = tableId ? { type: "join", token, name, watching } : { type: "create", name };
+			socket.send(JSON.stringify(hello));
 		};
 		socket.onmessage = ({ data }) => {
 			if (data === "pong") {
@@ -69,17 +80,17 @@ function connect({ session, seats, onMessage, onDisconnect }) {
 			}
 			if (message.type === "created" || message.type === "ready") {
 				connected = true;
+				established = true;
 				attempts = 0;
 				clearTimeout(deadline);
 				heartbeat = setInterval(ping, HEARTBEAT_INTERVAL);
 			}
 			onMessage(message);
 		};
-		socket.onclose = ({ code }) => {
+		socket.onclose = ({ code, reason }) => {
 			if (code === 4000 || code === 4001) {
-				lifecycle.abort();
-				disconnect();
-				onDisconnect(true);
+				close();
+				onDisconnect(true, reason);
 				return;
 			}
 			retry();
@@ -123,6 +134,7 @@ function connect({ session, seats, onMessage, onDisconnect }) {
 			return connected;
 		},
 		send,
+		close,
 	};
 }
 
@@ -130,8 +142,19 @@ function connect({ session, seats, onMessage, onDisconnect }) {
 The host keeps the game in memory and republishes its current view on reconnect.
 --------------------------------------------------------------------------------------------------- */
 
-export function createHostConnection({ seats, getView, onCreated, onPresence, onAction }) {
-	const session = {};
+export function createHostConnection({
+	name,
+	getView,
+	onCreated,
+	onLobby,
+	onStarted,
+	onPresence,
+	onAction,
+	onDisconnect,
+	onError,
+}) {
+	const session = { name };
+	let waiting = true;
 	let revision = 0;
 	let queued = false;
 	let lastResult = null;
@@ -139,7 +162,7 @@ export function createHostConnection({ seats, getView, onCreated, onPresence, on
 
 	// Collect synchronous changes to the game and the decision about a remote action in one snapshot.
 	function publish() {
-		if (queued || !connection.ready) {
+		if (waiting || queued || !connection.ready) {
 			return;
 		}
 		queued = true;
@@ -176,11 +199,23 @@ export function createHostConnection({ seats, getView, onCreated, onPresence, on
 			case "created":
 				session.tableId = message.tableId;
 				session.token = message.hostToken;
-				onCreated(message.tableId, message.seats);
+				delete session.name;
+				onCreated(message.tableId);
+				break;
+			case "lobby":
+				onLobby(message);
+				break;
+			case "started":
+				waiting = false;
+				onStarted(message.lineup);
 				publish();
 				break;
 			case "ready":
 				revision = message.revision;
+				if (waiting && message.lineup) {
+					waiting = false;
+					onStarted(message.lineup);
+				}
 				onPresence(message.online);
 				if (message.pending) {
 					resolveAction(message.pending);
@@ -196,20 +231,21 @@ export function createHostConnection({ seats, getView, onCreated, onPresence, on
 				break;
 			case "error":
 				console.warn("Table update failed", message.code);
+				onError?.(message.code);
 				break;
 		}
 	}
 
 	const connection = connect({
 		session,
-		seats,
 		onMessage,
-		onDisconnect: () => {
+		onDisconnect: (closed, reason) => {
 			result = null;
 			onPresence([]);
+			onDisconnect?.(closed, reason);
 		},
 	});
-	return { publish };
+	return { publish, send: connection.send, close: connection.close };
 }
 
 /* --------------------------------------------------------------------------------------------------
@@ -223,7 +259,7 @@ export function createSeatUrl(page, tableId, token) {
 	return url.href;
 }
 
-export function connectPlayer({ switchLink, onState, onDisconnect, onActionError }) {
+export function connectPlayer({ switchLink, ...options }) {
 	const url = new URL(globalThis.location.href);
 	const tableId = url.searchParams.get("tableId");
 	const token = new URLSearchParams(url.hash.slice(1)).get("token") ?? history.state?.seatToken;
@@ -236,7 +272,10 @@ export function connectPlayer({ switchLink, onState, onDisconnect, onActionError
 		return null;
 	}
 	switchLink.href = createSeatUrl(switchLink.href, tableId, token);
+	return connectGuest({ session: { tableId, token }, ...options });
+}
 
+export function connectGuest({ session, onState, onDisconnect, onActionError, onLobby, onReady }) {
 	let state = null;
 	let hostOnline = false;
 	let request = null;
@@ -260,6 +299,16 @@ export function connectPlayer({ switchLink, onState, onDisconnect, onActionError
 	function onMessage(message) {
 		switch (message.type) {
 			case "ready":
+				if (message.token) {
+					session.token = message.token;
+				}
+				onReady?.(session);
+				hostOnline = message.hostOnline;
+				break;
+			case "lobby":
+				hostOnline = message.hostOnline;
+				onLobby(message);
+				break;
 			case "presence":
 				hostOnline = message.hostOnline;
 				if (!hostOnline && state) {
@@ -305,13 +354,13 @@ export function connectPlayer({ switchLink, onState, onDisconnect, onActionError
 	}
 
 	const connection = connect({
-		session: { tableId, token },
+		session,
 		onMessage,
-		onDisconnect: (closed) => {
+		onDisconnect: (closed, reason) => {
 			hostOnline = false;
 			state = null;
-			onDisconnect(closed);
+			onDisconnect(closed, reason);
 		},
 	});
-	return { sendAction };
+	return { sendAction, close: connection.close };
 }

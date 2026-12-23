@@ -2,33 +2,30 @@
 
 [Play in your browser](https://tehes.github.io/poker/) · [License and usage](#license-and-usage)
 
-Play a Texas Hold’em tournament with two to six players using virtual chips. Put a tablet in
-the middle of the table and let everyone use their phones for private cards and bets. Friends
-playing from elsewhere can see the full table on their own screens. For a solo game, take a
-seat against bots that remember how you played in previous tournaments.
+Play Texas Hold’em in your browser with friends, bots or both. Each table seats two to six
+players. Everyone starts with 2,000 virtual chips, and the last player standing wins.
 
 ![Showdown at a six-player table](img/demo.png?v=2)
 
 ## 🎮 Main Play Modes
 
-The number of names you enter before pressing **Start** determines how the table plays.
-Bots fill any seats you leave blank.
+- **Play vs Bots** – Choose one to five opponents for a solo tournament.
+- **Multiplayer** – Play with friends online or around the same table. Each player gets
+  a private view of their cards.
+- **Join as spectator** – Follow the board, bets and chip stacks in a live game.
+- **Watch bots play** – Watch six bots play a tournament with all hole cards face up.
+  Follow the odds as the community cards land.
 
-- **Solo vs Bots** – Enter only your name. Your cards stay face up on the main screen, and you
-  play directly on that device.
-- **Multiplayer** – Enter two or more names. Each player gets a private seat link. You can play
-  together in the same room, remotely, or with a mix of both.
-- **Spectator / TV Poker** – Leave every name blank to watch the bots play a tournament with
-  their cards face up. Follow the odds as the community cards land.
+## 🚀 Playing with friends
 
-## 🚀 Getting Started
+1. [Open Poker](https://tehes.github.io/poker/), enter your name and select **Create Table**.
+   To host without taking a seat, select **Watch instead of playing**.
+2. Share the lobby link or QR code. Friends can also enter the six-digit code under **Join Table**.
+3. As friends join, they take the place of bots. Set **Bots** to zero to play with friends only.
+4. When everyone is in the lobby, select **Start Game**. Keep the host tab open until the game ends.
 
-1. [Open the table](https://tehes.github.io/poker/) in a browser. No installation or account is required.
-2. Enter the players’ names. Close any seats you want to leave out, keeping at least two.
-   On a shared tablet, you can rotate each seat to face the person sitting there.
-3. Press **Start**. The table deals the cards, posts the blinds and guides each turn.
-4. In multiplayer, scan the QR code at your seat or open its private link. Keep the host tab open
-   throughout the tournament.
+Playing in the same room? Open the invitation on a tablet and select **Join as spectator**.
+Use the rotation icons to turn each seat toward the person sitting there.
 
 ## 🎯 Key Features
 
@@ -37,11 +34,11 @@ Bots fill any seats you leave blank.
   learn how often you raise, call or fold.
 - **Mid-hand saves** – Pick up an unfinished solo game in the same browser, even if you left
   halfway through a betting round. The table restores the deck, bets and whose turn it was.
-- **Private cards and remote play** – Check your cards on your phone at a shared table,
-  or switch to the full table view to follow the board and other players from a distance.
-  You can act from either view and turn on a sound alert for your turn.
-- **Live win percentages** – From the flop onward, TV Poker and all-in runouts show how each
-  hand’s chances change. The engine evaluates every possible way to complete the board from
+- **Companion view** – If you join a friend’s table, you can switch between the full table
+  and a compact view of your cards and betting controls while you wait for your turn.
+  You can enable a turn alert in either view.
+- **Live win percentages** – Follow each hand’s chances from the flop onward in **Watch bots play**
+  and during all-in runouts. The engine evaluates every possible way to complete the board from
   the remaining deck and divides the credit for ties equally.
 - **Session stats and personal history** – Review everyone’s results after a hand, including
   eliminated players. In **My profile**, compare your latest solo tournament, your last ten
@@ -49,7 +46,7 @@ Bots fill any seats you leave blank.
 - **Fast Forward** – Once all human players have folded or been eliminated, speed through the
   remaining bot action. If no human has chips left after that hand, the game stays in fast
   forward until a winner remains.
-- **Offline play** – Once the browser has cached the game, you can play solo or watch TV Poker
+- **Offline play** – Once the browser has cached the game, you can play solo or watch bots play
   without an internet connection.
 
 | Multiplayer companion | Solo player profile |
@@ -73,8 +70,8 @@ call is at least the size of the last full bet or raise. Several short all-ins c
 to a full raise for some players while leaving others with only the option to call or fold.
 
 The [betting logic](js/shared/actionModel.js) calculates that increase separately for each
-player. The shared table and both phone views use the same calculation. When a raise is too
-small, the bet slider flags it in red and snaps to the minimum legal raise on release.
+player. When a raise is too small, the bet slider flags it in red and snaps to the minimum
+legal raise on release.
 
 ### Who wins which chips?
 
@@ -103,18 +100,13 @@ receive new cards and act.
 
 ### One table, different views
 
-The host [builds a public view and a private view for each human seat](js/shared/syncViewModel.js).
-The public view carries the community cards, stacks, bets and any cards revealed at the table.
-The [server](api/main.js) sends each player that public view plus their own seat’s private cards.
-Only the player whose turn it is receives the available actions.
+The host [separates public and private information](js/shared/syncViewModel.js) before
+sending an update. Spectators see the community cards, stacks, bets and any cards revealed
+at the table. The [server](api/main.js) sends each seated guest their own hole cards
+and, on their turn, the available actions.
 
-Scan your seat’s QR code for the compact companion view or open its link for the full remote
-table. Both use the same seat. You can switch between them while waiting for your turn.
-Opening that seat on another device disconnects the previous one. If someone loses their link,
-the host can tap the inactive seat’s status badge to bring the invitation back.
-
-If only one human remains against bots, that player’s cards become visible on the shared table
-from the next hand onward.
+When a guest takes a seat, the browser stores a private token in the tab’s history.
+That token lets the guest reload the tab or switch views without losing their seat.
 
 ### What if the connection drops during a bet?
 
@@ -129,7 +121,7 @@ recorded result to prevent the same bet from moving chips twice.
 
 The [bots](js/bot.js) make decisions using their own cards, the public board, bets and observed
 play. They use heuristics to weigh the strength of a hand against the price of continuing and the
-risk of elimination. The win percentages you see in TV Poker play no part in those decisions.
+risk of elimination. Bots make those decisions independently of the win percentages shown to spectators.
 
 ### What do the hole cards add?
 
@@ -139,7 +131,7 @@ card on the board and which draws are still possible.
 
 ### Reading opponents across tournaments
 
-In Solo vs Bots, the [local player profile](js/playerProfile.js) gives the bots a starting
+In solo play, the [local player profile](js/playerProfile.js) gives the bots a starting
 point for reading your play. They combine observations from up to ten completed tournaments
 with hands played in the current game. Resuming a save restores the same starting history.
 Each tournament contributes to your career totals only once.
@@ -195,22 +187,23 @@ During play, each bot makes its decision using its own cards and what it can obs
 
 ## 📶 Offline Use & Limitations
 
-- **Solo and TV Poker** run locally once the Service Worker has cached the game. The browser
-  installs updates in the background and reloads the table when a new version takes over. If offline,
-  the browser waits until you reconnect.
+- **Play vs Bots** and **Watch bots play** work offline once the Service Worker has cached
+  the game. The browser installs updates in the background and reloads the table when a new
+  version takes over. If offline, the browser waits until you reconnect.
 - **Solo saves and profiles** belong to the browser on that device. The profile keeps career
   totals and the ten most recent results. Clearing browser data removes both saves and profiles.
 - **Multiplayer** needs the host tab to stay open. The server stores table views, seat credentials
   and action receipts for up to 24 hours after the last table update or player action. It cannot
   resume a game if the host loses its state.
-- **Seat links are private.** Anyone with your link can see your cards and act for you.
+- **Invitations** – Share the link from the lobby. Keep the links for switching views
+  private. Anyone who opens one can see your cards and play your hand.
 - **Blind levels** follow a fixed schedule. Players cannot customize the interval or amounts.
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Vanilla HTML, CSS and JavaScript** for the shared table and both player views
+- **Vanilla HTML, CSS and JavaScript** for the lobby, poker table and companion view
 - **JavaScript game engine** shared by the browser and the tournament simulations
 - **Deno** for automated tests, tournament batches, hand replays and accelerated browser runs
 - **Service Worker** for offline play and updates

@@ -435,10 +435,12 @@ export function renderCommunityCards(cardSlots, cardCodes = []) {
 	cardSlots.forEach((slot, index) => {
 		const cardCode = cardCodes[index];
 		if (!cardCode) {
-			slot.innerHTML = "";
+			slot.replaceChildren();
 			return;
 		}
-		slot.innerHTML = `<img src="cards/${cardCode}.svg">`;
+		const card = document.createElement("img");
+		card.src = `cards/${cardCode}.svg`;
+		slot.replaceChildren(card);
 	});
 }
 
@@ -498,6 +500,19 @@ export function clearSeatActionVisualState(target, { preserveAllIn = false } = {
 	}
 }
 
+// Slots run clockwise from the upper left. Keep the local player at bottom center.
+const tableSlots = {
+	2: [4, 1],
+	3: [4, 0, 2],
+	4: [4, 5, 1, 3],
+	5: [4, 5, 0, 2, 3],
+	6: [4, 5, 0, 1, 2, 3],
+};
+
+export function getSeatSlot(seatIndex, seatCount, ownSeatIndex = 0) {
+	return tableSlots[seatCount][(seatIndex - ownSeatIndex + seatCount) % seatCount];
+}
+
 export function renderSeatRotation(target, rotationDegrees = 0) {
 	const seatEl = getSeatEl(target);
 	if (!seatEl) {
@@ -512,7 +527,7 @@ export function renderSeatRotation(target, rotationDegrees = 0) {
 
 export function renderSeatSetupState(
 	target,
-	{ visible = null, isBot = null, nameEditable = null, controlsVisible = null } = {},
+	{ visible = null, isBot = null, controlsVisible = null } = {},
 ) {
 	const seatEl = getSeatEl(target);
 	if (!seatEl) {
@@ -525,17 +540,9 @@ export function renderSeatSetupState(
 	if (isBot !== null) {
 		seatEl.classList.toggle("bot", isBot === true);
 	}
-	if (nameEditable !== null) {
-		const nameEl = getNameEl(target);
-		if (nameEl) {
-			nameEl.contentEditable = nameEditable === true ? "true" : "false";
-		}
-	}
 	if (controlsVisible !== null) {
 		const rotateEl = target?.rotateEl ?? seatEl.querySelector(".rotate");
-		const closeEl = target?.closeEl ?? seatEl.querySelector(".close");
 		rotateEl?.classList.toggle("hidden", controlsVisible !== true);
-		closeEl?.classList.toggle("hidden", controlsVisible !== true);
 	}
 }
 
