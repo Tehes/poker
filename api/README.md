@@ -4,8 +4,8 @@ Each table has one SQLite-backed Cloudflare Durable Object. The host browser run
 moves and publishes views. The Worker stores the latest views, credentials and action receipts. It cannot run or recover
 a game after the host loses its state.
 
-The shared table and both player views use `js/shared/multiplayer.js` to connect to `wss://poker.tehes.workers.dev`.
-Solo vs Bots and TV Poker run locally.
+The lobby and both player views use `js/shared/multiplayer.js` to connect to `wss://poker.tehes.workers.dev`.
+Play vs Bots and Watch bots play run locally.
 
 ## Connections
 
@@ -15,20 +15,34 @@ literal `ping` and `pong` handled by Cloudflare's WebSocket Hibernation API. Sen
 
 New table IDs are six-digit strings from `100000` to `999999`. A pending host connection already reserves its ID.
 If the ID is taken, the Worker tries another one before upgrading the connection. After five collisions it returns
-HTTP 503 and the host's normal reconnect logic retries `/new`. Existing UUID tables remain reachable until they expire.
+HTTP 503 and the host can try creating a table again.
 
-1. The host sends `{"type":"create","seats":[0,3]}` on `/new`. List the stable seat indexes of 2–6 humans (0–5),
-   excluding bots. The socket becomes the host. The `created` reply contains `tableId`, `hostToken` and `seats` with one
-   `{seatIndex, token}` per player.
-2. Send each player only their own credential. The invitation uses `?tableId=<tableId>#token=<seatToken>`. The player
-   page moves the token from the fragment into the current history entry so a refresh keeps the seat. The host token
-   stays in memory. Keep cards and tokens out of WebSocket URLs and query strings.
-3. On `/<tableId>`, send `{"type":"join","token":"…"}`. The token determines the role and seat. Player sockets receive
-   `ready` with `role: "player"`, `seatIndex` and `hostOnline`, then the current private state if one exists.
-   Reconnecting hosts receive `ready` with `role: "host"`, the latest `revision`, connected seat indexes in `online` and
-   any unresolved `pending` action.
-4. The host receives `presence` with the updated `online` list when a player connects or leaves. Players receive
-   `presence` with `hostOnline` when the host connects or leaves.
+### Lobby
+
+1. On `/new` send `{"type":"create","name":"Alice"}`. The host receives `created` with the six-digit `tableId`
+   and a private `hostToken`. Share only `?tableId=<tableId>` via the invitation link or QR code.
+2. On `/<tableId>` send `{"type":"join","name":"Bob"}` or `{"type":"join","watching":true}`. Player names must be
+   unique after trimming and ignoring case, with a maximum length of 16 UTF-16 code units. A player receives a
+   private `token` in `ready`. The browser retains it in the current history entry and includes it on reconnect.
+   Spectators rejoin with `watching` and can still enter during play.
+3. The server broadcasts `lobby` with `revision`, `host`, `hostOnline`, `watching` (the host's choice), ordered
+   `names`, `bots` and the spectator count `spectators`. Disconnecting releases a guest's place before the deal.
+   The host can send `{"type":"configure","step":-1}` (or `1`) to adjust the bot count, or
+   `{"type":"configure","watching":true}` to free the host seat. By default bots fill the remaining places.
+4. Only the host can send `{"type":"start","revision":4}` with the latest lobby revision. The Worker requires
+   two to six participants including bots, checks that the lineup is current and binds guest credentials to
+   permanent seat indexes. The playing host occupies index 0. With a watching host the first guest occupies index 0.
+   The host receives `started` with `lineup` and publishes the first state. Guests stay on the same connection.
+5. After start, reconnect with `{"type":"join","token":"…"}`. Host `ready` includes the final lineup in case
+   the connection dropped before `started` arrived. The host needs to keep the game running in the original tab.
+
+### Reconnecting during play
+
+Keep the host token in memory and keep credentials out of query strings and WebSocket URLs. When switching between
+the table and the cards-only view, the browser passes the player's token in a fragment and moves it into the
+new history entry. Reconnecting players receive `ready` with `seatIndex` and `hostOnline`, then their private state.
+Reconnecting hosts receive `ready` with the latest `revision`, connected seat indexes in `online` and any unresolved
+`pending` action. A `presence` message updates the host's `online` list or the guests' `hostOnline` flag.
 
 A new socket for the same credential replaces the previous one (close code 4001). Stop retrying on 4001 or 4000 (invalid
 session, expired or closed table). After a transport interruption, reconnect with the same credential. A host can send
@@ -36,6 +50,10 @@ session, expired or closed table). After a transport interruption, reconnect wit
 published state or the last submitted action. Pings and reconnects do not extend the lifetime.
 
 ## Host updates
+
+Include the original player count in `table.seatCount` so clients can center their own seat.
+Only remote human players need private entries in `seats`. A local host decision has a null `turn`. Spectators
+receive null `seat`, `turn` and `receipt` fields.
 
 Send a complete snapshot after each change. Increase `revision` on every publication. Use a fresh `turnToken` per human
 decision, including new attempts after a rejection. Set `turn` to `null` while no player can act. Keep the token
@@ -48,18 +66,18 @@ unchanged for visual updates to the same turn.
 	"table": {
 		"phase": "preflop",
 		"pot": 30,
-		"activeSeatIndex": 0,
+		"seatCount": 2,
+		"activeSeatIndex": 1,
 		"communityCards": [],
 		"playersPublic": [
 			{ "seatIndex": 0, "name": "Alice", "publicHoleCards": [null, null] },
-			{ "seatIndex": 3, "name": "Bob", "publicHoleCards": [null, null] }
+			{ "seatIndex": 1, "name": "Bob", "publicHoleCards": [null, null] }
 		]
 	},
 	"seats": [
-		{ "seatIndex": 0, "holeCards": ["AS", "KS"] },
-		{ "seatIndex": 3, "holeCards": ["2H", "3H"] }
+		{ "seatIndex": 1, "holeCards": ["2H", "3H"] }
 	],
-	"turn": { "seatIndex": 0, "turnToken": "turn-1", "needToCall": 10 }
+	"turn": { "seatIndex": 1, "turnToken": "turn-1", "needToCall": 10 }
 }
 ```
 

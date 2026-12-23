@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 
 const origins = new Set(["https://tehes.github.io", "http://127.0.0.1:5500", "http://localhost:5500"]);
-const tablePath = /^\/(?:[1-9]\d{5}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const tablePath = /^\/[1-9]\d{5}$/;
 const maxTableIdAttempts = 5;
 const lifetime = 24 * 60 * 60 * 1000;
 const joinTimeout = 60_000;
@@ -60,22 +60,32 @@ function validId(value) {
 	return typeof value === "string" && value.length > 0 && value.length <= 64;
 }
 
-function createTable(seats) {
-	if (
-		!Array.isArray(seats) || seats.length < 2 || seats.length > maxSeats ||
-		new Set(seats).size !== seats.length ||
-		seats.some((seat) => !Number.isInteger(seat) || seat < 0 || seat >= maxSeats)
-	) {
-		return null;
+function playerName(value) {
+	if (typeof value !== "string" || value.length > 16 || /\p{Cc}/u.test(value)) {
+		return "";
 	}
+	return value.trim();
+}
+
+function createTable(host) {
 	return {
 		hostToken: crypto.randomUUID(),
-		seats: seats.map((seatIndex) => ({ seatIndex, token: crypto.randomUUID() })),
+		lobby: { host, watching: false, guests: [], botLimit: maxSeats, revision: 0 },
+		seats: [],
+		expires: Date.now() + lifetime,
 		revision: 0,
 		view: null,
 		turn: null,
 		pending: null,
 	};
+}
+
+function getLineup({ host, watching, guests, botLimit }) {
+	const names = guests.map(({ name }) => name);
+	if (!watching) {
+		names.unshift(host);
+	}
+	return { names, watching, bots: Math.min(botLimit, maxSeats - names.length) };
 }
 
 function publicPlayer(player) {
@@ -144,6 +154,7 @@ function applySnapshot(table, message) {
 	// The browser owns the deck and decides when a card becomes public.
 	table.view = {
 		phase: view.phase,
+		seatCount: view.seatCount,
 		pot: view.pot,
 		activeSeatIndex: view.activeSeatIndex,
 		communityCards: view.communityCards,
@@ -164,9 +175,9 @@ function sendState(socket, table, seat) {
 		type: "state",
 		revision: table.revision,
 		table: table.view,
-		seat: seat.view,
-		turn: table.turn?.seatIndex === seat.seatIndex ? table.turn : null,
-		receipt: seat.receipt ?? null,
+		seat: seat?.view ?? null,
+		turn: seat && table.turn?.seatIndex === seat.seatIndex ? table.turn : null,
+		receipt: seat?.receipt ?? null,
 	}));
 }
 
@@ -187,7 +198,7 @@ export class Table extends DurableObject {
 		if (create && (table || this.ctx.getWebSockets().length > 0)) {
 			return new Response(null, { status: 409 });
 		}
-		if (!create && (!table || table.expires <= Date.now())) {
+		if (!create && (!(table?.lobby || table?.lineup) || table.expires <= Date.now())) {
 			return new Response(null, { status: 404 });
 		}
 		const [client, socket] = Object.values(new WebSocketPair());
@@ -212,6 +223,65 @@ export class Table extends DurableObject {
 		return online;
 	}
 
+	broadcastLobby(table) {
+		const online = this.connections();
+		const lobby = table.lobby;
+		lobby.revision++;
+		this.ctx.storage.kv.put("table", table);
+		const message = JSON.stringify({
+			type: "lobby",
+			revision: lobby.revision,
+			host: lobby.host,
+			hostOnline: online.has("host"),
+			spectators: [...online.keys()].filter((id) => id.startsWith("watch-")).length + Number(lobby.watching),
+			...getLineup(lobby),
+		});
+		for (const socket of online.values()) {
+			socket.send(message);
+		}
+	}
+
+	configureLobby(table, message) {
+		const lobby = table.lobby;
+		if (typeof message.watching === "boolean") {
+			if (!message.watching && lobby.guests.length === maxSeats) {
+				return "table-full";
+			}
+			lobby.watching = message.watching;
+		} else if (message.step === -1 || message.step === 1) {
+			const { names, bots } = getLineup(lobby);
+			const next = Math.max(0, bots + message.step);
+			lobby.botLimit = next >= maxSeats - names.length ? maxSeats : next;
+		} else {
+			return "invalid-settings";
+		}
+		this.broadcastLobby(table);
+	}
+
+	start(socket, table, revision) {
+		const { lobby } = table;
+		const lineup = getLineup(lobby);
+		const online = this.connections();
+		if (lobby.revision !== revision || lobby.guests.some(({ token }) => !online.has(token))) {
+			return "lobby-changed";
+		}
+		if (lineup.names.length + lineup.bots < 2) {
+			return "too-few-players";
+		}
+
+		// Freeze the order once. Only the guest who claimed a place can reconnect to it.
+		table.lineup = lineup;
+		for (const { token } of lobby.guests) {
+			const seatIndex = table.seats.length + (lobby.watching ? 0 : 1);
+			table.seats.push({ seatIndex, token });
+			online.get(token).serializeAttachment({ id: seatIndex });
+		}
+		delete table.lobby;
+		this.ctx.storage.kv.put("table", table);
+		socket.send(JSON.stringify({ type: "started", lineup }));
+		this.presence();
+	}
+
 	presence(id) {
 		const online = this.connections();
 		const host = online.get("host");
@@ -221,7 +291,7 @@ export class Table extends DurableObject {
 				socket.send(JSON.stringify({ type: "presence", hostOnline: Boolean(host) }));
 			}
 		} else if (host) {
-			host.send(JSON.stringify({ type: "presence", online: [...online.keys()] }));
+			host.send(JSON.stringify({ type: "presence", online: [...online.keys()].filter(Number.isInteger) }));
 		}
 	}
 
@@ -231,20 +301,19 @@ export class Table extends DurableObject {
 			return;
 		}
 		if (attachment.create) {
-			const created = message.type === "create" && createTable(message.seats);
-			if (table || !created) {
+			const host = playerName(message.name);
+			if (table || message.type !== "create" || !host) {
 				socket.close(4000, "Invalid table");
 				return;
 			}
-			created.expires = Date.now() + lifetime;
-			this.ctx.storage.kv.put("table", created);
+			const created = createTable(host);
 			socket.serializeAttachment({ id: "host" });
 			socket.send(JSON.stringify({
 				type: "created",
 				tableId: attachment.tableId,
 				hostToken: created.hostToken,
-				seats: created.seats,
 			}));
+			this.broadcastLobby(created);
 			return;
 		}
 		if (!table || table.expires <= Date.now() || message.type !== "join") {
@@ -252,13 +321,36 @@ export class Table extends DurableObject {
 			return;
 		}
 
+		const { lobby } = table;
+		const online = this.connections();
 		const seat = table.seats.find((item) => item.token === message.token);
-		const id = message.token === table.hostToken ? "host" : seat?.seatIndex;
+		let id = message.token === table.hostToken ? "host" : seat?.seatIndex;
+		if (id === undefined && message.watching === true) {
+			id = `watch-${crypto.randomUUID()}`;
+		} else if (id === undefined && lobby && message.name !== undefined) {
+			const name = playerName(message.name);
+			const guest = lobby.guests.find((guest) => guest.token === message.token);
+			if (guest) {
+				id = guest.token;
+			} else if (!name || !online.has("host")) {
+				return socket.close(4000, "Table unavailable");
+			} else if (getLineup(lobby).names.length >= maxSeats) {
+				return socket.close(4000, "Table full");
+			} else if (
+				[lobby.host, ...lobby.guests.map((item) => item.name)].some((item) =>
+					item.toLowerCase() === name.toLowerCase()
+				)
+			) {
+				return socket.close(4000, "Name taken");
+			} else {
+				id = crypto.randomUUID();
+				lobby.guests.push({ name, token: id });
+			}
+		}
 		if (id === undefined) {
-			socket.close(4000, "Invalid token");
+			socket.close(4000, table.lineup && message.name ? "Game in progress" : "Invalid token");
 			return;
 		}
-		const online = this.connections();
 		const previous = online.get(id);
 		if (previous) {
 			previous.serializeAttachment({});
@@ -270,22 +362,29 @@ export class Table extends DurableObject {
 			socket.send(JSON.stringify({
 				type: "ready",
 				role: "host",
-				online: [...online.keys()],
+				online: [...online.keys()].filter(Number.isInteger),
+				lineup: table.lineup,
 				revision: table.revision,
 				pending: table.pending,
 			}));
 		} else {
+			const watching = typeof id === "string" && id.startsWith("watch-");
 			socket.send(JSON.stringify({
 				type: "ready",
-				role: "player",
-				seatIndex: id,
+				role: watching ? "spectator" : "player",
+				token: lobby && !watching ? id : undefined,
+				seatIndex: seat?.seatIndex,
 				hostOnline: online.has("host"),
 			}));
 			if (table.view) {
 				sendState(socket, table, seat);
 			}
 		}
-		this.presence(id);
+		if (lobby) {
+			this.broadcastLobby(table);
+		} else {
+			this.presence(id);
+		}
 	}
 
 	submitAction(socket, table, seatIndex, message) {
@@ -348,22 +447,25 @@ export class Table extends DurableObject {
 			return;
 		}
 		let error;
-		if (id === "host" && data.type === "state") {
+		if (id === "host" && table.lobby && data.type === "configure") {
+			error = this.configureLobby(table, data);
+		} else if (id === "host" && table.lobby && data.type === "start") {
+			error = this.start(socket, table, data.revision);
+		} else if (id === "host" && table.lineup && data.type === "state") {
 			error = applySnapshot(table, data);
 			if (!error) {
 				table.expires = Date.now() + lifetime;
 				this.ctx.storage.kv.put("table", table);
 				const online = this.connections();
-				for (const seat of table.seats) {
-					const player = online.get(seat.seatIndex);
-					if (player) {
-						sendState(player, table, seat);
+				for (const [id, player] of online) {
+					if (id !== "host") {
+						sendState(player, table, table.seats.find((seat) => seat.seatIndex === id));
 					}
 				}
 			}
 		} else if (id === "host" && data.type === "end") {
 			return this.end();
-		} else if (id !== "host" && data.type === "action") {
+		} else if (Number.isInteger(id) && data.type === "action") {
 			error = this.submitAction(socket, table, id, data);
 		} else {
 			error = "forbidden";
@@ -377,7 +479,13 @@ export class Table extends DurableObject {
 		const { id } = socket.deserializeAttachment();
 		if (id !== undefined) {
 			socket.serializeAttachment({});
-			this.presence(id);
+			const table = this.ctx.storage.kv.get("table");
+			if (table?.lobby) {
+				table.lobby.guests = table.lobby.guests.filter((guest) => guest.token !== id);
+				this.broadcastLobby(table);
+			} else {
+				this.presence(id);
+			}
 		}
 	}
 

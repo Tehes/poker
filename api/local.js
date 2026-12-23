@@ -28,7 +28,7 @@ export default {
 				socket.addEventListener("message", resolve, { once: true });
 				socket.addEventListener("close", () => reject(new Error("Host disconnected")), { once: true });
 			});
-			socket.send(JSON.stringify({ type: "create", seats: [0, 1] }));
+			socket.send(JSON.stringify({ type: "create", name: "Host" }));
 			const message = JSON.parse((await reply).data);
 			if (message.type !== "created" || message.tableId !== expectedId) {
 				throw new Error(`Expected table ${expectedId}, got ${message.tableId}`);
