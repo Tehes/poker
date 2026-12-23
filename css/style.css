@@ -667,6 +667,29 @@ TABLE-MIDDLE
     display: block;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    /* The renderer replaces images on updates, but occupied slots stay in place. */
+    .cardslot:not(:empty) {
+        animation: deal-card 180ms ease-out backwards;
+    }
+
+    .cardslot:nth-child(2) {
+        animation-delay: 45ms;
+    }
+
+    .cardslot:nth-child(3) {
+        animation-delay: 90ms;
+    }
+}
+
+@keyframes deal-card {
+    from {
+        opacity: 0;
+        transform: translateY(-7px) rotate(-1.5deg);
+        box-shadow: 2px 8px 11px rgba(4, 14, 30, 0.2);
+    }
+}
+
 .actions {
     display: flex;
     flex-wrap: wrap;
