@@ -14,7 +14,7 @@ function getProjectSlugFromSW() {
 }
 
 const PROJECT_SLUG = getProjectSlugFromSW();
-const VERSION = "2026-12-23-v27";
+const VERSION = "2026-12-23-v28";
 const CACHE_PREFIX = `${PROJECT_SLUG}-cache-`;
 const CACHE_NAME = `${CACHE_PREFIX}${VERSION}`;
 
@@ -53,7 +53,6 @@ const CORE_ASSETS = [
 	"./js/shared/tableViewRenderer.js",
 	"./css/style.css",
 	"./cards/1B.svg",
-	"./cards/1B-dark.svg",
 	"./icons/chip.svg",
 	"./icons/rotate.svg",
 	"./icons/dealer.svg",

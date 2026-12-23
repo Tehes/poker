@@ -11,7 +11,6 @@ import {
 	clearWinnerReaction,
 	getSeatSlot,
 	initAmountAnimations,
-	initCardBacks,
 	renderChipAmount,
 	renderChipStacks,
 	renderChipTransferAnimation,
@@ -205,7 +204,6 @@ export function disconnectGuest(closed) {
 }
 
 function init() {
-	initCardBacks();
 	initSound();
 	initSoundButton(soundButton);
 	actionControls.init();
