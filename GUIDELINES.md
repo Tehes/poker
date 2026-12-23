@@ -15,7 +15,9 @@ Keep three layers distinct under soft light from the upper left.
   gold for key actions, chip values, the active seat and the winner's rim. Keep D, SB and BB
   smaller than the chips. Pair plain card faces with a muted slate back and a pattern large
   enough to avoid moiré at playing size.
-- **HUD and dialogs.** Use neutral frosted pills, rounded rotate and close controls, and light
+- **HUD and dialogs.** Use neutral frosted pills for game information. Give secondary controls
+  subtle translucent backgrounds, fine outlines and light icons or text. Keep the seat rotation
+  and removal controls circular and consistent with the sound and version buttons. Use light
   shadows above the cards. Keep dialogs matte blue with a fine, light-catching rim and subtle
   dividers. Blur the backdrop lightly so the table remains recognizable.
 

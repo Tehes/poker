@@ -1202,25 +1202,32 @@ footer {
     width: auto;
     margin: 0;
     padding: 0.35rem 0.7rem;
-    border-radius: 999px;
-    border: 1px solid var(--control-line);
-    background-color: var(--control-fill);
     color: rgba(255, 255, 255, 0.76);
     text-shadow: none;
     font-size: 0.8rem;
     line-height: 0.9;
+}
+
+.version-button,
+.sound-toggle,
+.hole-cards :is(.rotate, .close) {
+    border-radius: 999px;
+    border: 1px solid var(--control-line);
+    background-color: var(--control-fill);
     box-shadow: var(--shadow-close);
 }
 
 .version-button:hover,
-.sound-toggle:hover {
+.sound-toggle:hover,
+.hole-cards :is(.rotate, .close):hover {
     color: var(--font-color);
     border-color: var(--font-color);
     background-color: rgba(255, 255, 255, 0.14);
 }
 
 .version-button:active,
-.sound-toggle:active {
+.sound-toggle:active,
+.hole-cards :is(.rotate, .close):active {
     background-color: var(--control-fill);
     box-shadow: var(--shadow-pressed);
 }
@@ -1286,7 +1293,8 @@ PLAYER
 }
 
 .active h3 {
-    background: var(--yellow);
+    --gold-gradient: linear-gradient(165deg, rgba(255, 251, 217, 0.32), rgba(111, 58, 4, 0.18));
+    background: var(--gold-gradient) var(--yellow);
     box-shadow: inset 0 0 transparent, var(--button-edge), inset 0 0 0 3px transparent, var(--shadow-light);
     text-shadow: var(--gold-text-edge);
 }
@@ -1315,8 +1323,8 @@ PLAYER
         color: transparent;
         text-shadow: none;
         background-image: linear-gradient(110deg, var(--blue-darker) 42%,
-            hsl(212, 13%, 54%) 50%, var(--blue-darker) 58%), none;
-        background-size: 12em 100%;
+            hsl(212, 13%, 54%) 50%, var(--blue-darker) 58%), var(--gold-gradient);
+        background-size: 12em 100%, 100% 100%;
         background-clip: text, border-box;
         animation: thinking-sweep 2.8s ease-in-out infinite;
     }
@@ -1324,11 +1332,11 @@ PLAYER
 
 @keyframes thinking-sweep {
     0% {
-        background-position: calc(50% - 4em) 0;
+        background-position: calc(50% - 4em) 0, 0 0;
     }
 
     84%, 100% {
-        background-position: calc(50% + 4em) 0;
+        background-position: calc(50% + 4em) 0, 0 0;
     }
 }
 
@@ -1341,7 +1349,7 @@ PLAYER
     --name-edge: inset 0 1px rgba(139, 199, 255, 0.21), inset 0 -1px rgba(2, 10, 25, 0.65);
     --name-text-edge: 0 1px 1px rgba(1, 8, 20, 0.45);
     background-color: var(--blue-darker);
-    background-image: linear-gradient(165deg, rgba(77, 151, 226, 0.22), rgba(2, 12, 30, 0.19));
+    background-image: linear-gradient(175deg, rgba(77, 151, 226, 0.22), rgba(2, 12, 30, 0.19));
     color: var(--inset-text);
 }
 
@@ -1521,7 +1529,7 @@ main .seat.folded .hole-cards img:nth-of-type(2) {
     z-index: 1100;
 }
 
-.hole-cards :is(.close, .rotate, .pill) {
+.hole-cards .pill {
     position: absolute;
     border-radius: 999px;
     background-color: var(--hud-fill);
@@ -1534,10 +1542,11 @@ main .seat.folded .hole-cards img:nth-of-type(2) {
 
 .hole-cards .close,
 .hole-cards .rotate {
+    position: absolute;
     width: 3.4vmin;
     min-width: 30px;
     cursor: pointer;
-    filter: none;
+    backdrop-filter: blur(5px) brightness(0.65);
     z-index: 2000;
 }
 
@@ -1638,15 +1647,11 @@ button.presence {
     transform: none;
 }
 
-.hole-cards .close:hover,
-.hole-cards .rotate:hover,
 .presence:where(:enabled):hover,
 .presence:focus-visible {
     background-color: rgba(255, 255, 255, 0.8);
 }
 
-.hole-cards .close:active,
-.hole-cards .rotate:active,
 .presence:active {
     background-color: hsla(var(--achromatic), 83%, 0.76);
     box-shadow: var(--shadow-close);
