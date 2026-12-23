@@ -1,13 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2.5in" height="3.5in" viewBox="-120 -168 240 336" preserveAspectRatio="none">
     <defs>
-        <style>
-            @media (prefers-color-scheme: dark) {
-                .ground { fill: #394859; }
-                .frame { stroke: #98A9B9; }
-                #weave g { stroke: #8393A3; }
-                #weave path { fill: #BDCCDA; }
-            }
-        </style>
         <pattern id="weave" x="32" width="64" height="72" patternUnits="userSpaceOnUse"
             viewBox="0 0 32 32" preserveAspectRatio="none">
             <g fill="none" stroke="#9E6973" stroke-width="1.25">

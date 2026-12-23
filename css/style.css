@@ -2009,6 +2009,11 @@ MEDIA QUERIES
     .hole-cards :is(.card, .big) {
         filter: brightness(var(--card-brightness));
     }
+
+    /* Select the dark asset here because embedded SVG color queries differ across browsers. */
+    img[src="cards/1B.svg"] {
+        content: url("../cards/1B-dark.svg");
+    }
 }
 
 @media (max-width: 820px), (max-height: 700px) and (pointer: coarse) {
