@@ -631,6 +631,28 @@ TABLE-MIDDLE
     color: var(--font-color);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    #notification span {
+        transition: color 200ms ease-out;
+    }
+
+    #notification .incoming:first-child {
+        position: relative;
+        animation: notification-in 200ms ease-out;
+    }
+}
+
+@keyframes notification-in {
+    from {
+        opacity: 0;
+        left: -4px;
+    }
+
+    to {
+        left: 0;
+    }
+}
+
 #pot::before {
     content: "$ ";
 }

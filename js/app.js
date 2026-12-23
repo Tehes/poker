@@ -779,7 +779,7 @@ function restoreRuntimeState(runtimeState = {}) {
 		});
 	}
 
-	renderNotificationBar(notification, notifArr);
+	renderNotificationBar(notification, notifArr, "", false);
 	setSummaryButtonsVisible(runtimeState.summaryButtonsVisible === true);
 }
 
@@ -1821,7 +1821,7 @@ function deliverNotification(msg) {
 	if (notifArr.length > MAX_ITEMS) notifArr.pop();
 	syncLogUi();
 	multiplayer?.publish();
-	renderNotificationBar(notification, notifArr);
+	renderNotificationBar(notification, notifArr, "", !isFastPlaybackActive());
 	logHistory(msg);
 }
 

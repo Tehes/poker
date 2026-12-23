@@ -367,12 +367,10 @@ export function renderChipAmount(el, target, { instant = false, format = String 
 	counter.frame = requestAnimationFrame(tick);
 }
 
-export function renderNotificationBar(container, messages = [], fallbackText = "") {
+export function renderNotificationBar(container, messages = [], fallbackText = "", animate = true) {
 	if (!container) {
 		return;
 	}
-
-	container.replaceChildren();
 
 	const normalizedMessages = Array.isArray(messages)
 		? messages.filter((message) => typeof message === "string" && message.trim() !== "")
@@ -383,11 +381,25 @@ export function renderNotificationBar(container, messages = [], fallbackText = "
 		return;
 	}
 
-	normalizedMessages.forEach((message) => {
+	// Keep the previous headline in place so its color can fade as it moves to second position.
+	const items = container.children;
+	if (!items.length) {
+		container.textContent = "";
+	}
+	if (items[0]?.textContent !== normalizedMessages[0]) {
 		const item = document.createElement("span");
-		item.textContent = message;
-		container.appendChild(item);
+		item.classList.toggle("incoming", animate);
+		container.prepend(item);
+	}
+	normalizedMessages.forEach((message, index) => {
+		const item = items[index] ?? container.appendChild(document.createElement("span"));
+		if (item.textContent !== message) {
+			item.textContent = message;
+		}
 	});
+	while (items.length > normalizedMessages.length) {
+		container.lastElementChild.remove();
+	}
 }
 
 export function getVisualChipCount(chips, chipLeader) {
