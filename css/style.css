@@ -26,7 +26,7 @@
     --yellow-active: hsl(39, 82%, 54%);
     --felt-base: var(--blue);
     --felt-light: hsla(204, 65%, 51%, 0.29);
-    --felt-edge: hsla(219, 72%, 7%, 0.58);
+    --felt-edge: hsla(219, 72%, 7%, 0.42);
     --felt-inset: rgba(3, 17, 36, 0.18);
     --felt-slot-line: hsla(210, 45%, 88%, 0.24);
     --inset-text: hsl(212, 30%, 74%);
@@ -1378,19 +1378,21 @@ PLAYER
     right: 0;
 }
 
+.folded .hole-cards :is(.card, .big) {
+    filter: brightness(calc(var(--card-brightness, 1) * 0.7));
+}
+
 /* When a player folds, bring their hole cards closer together with directional shift */
 main .seat.folded .hole-cards img:nth-of-type(1) {
     margin-inline: 0.2vmin;
     transform: translateX(3.5vmin) rotate(-0.5deg);
     transition: all 0.3s;
-    filter: brightness(0.5);
 }
 
 main .seat.folded .hole-cards img:nth-of-type(2) {
     margin-inline: 0.2vmin;
     transform: translateX(-3.5vmin) rotate(1deg);
     transition: all 0.3s;
-    filter: brightness(0.5);
 }
 
 .hole-cards .qr {
@@ -1697,34 +1699,16 @@ MEDIA QUERIES
 */
 @media (prefers-color-scheme: dark) {
     :root {
-        --blue: hsl(215, 52%, 16%);
+        --card-brightness: 0.9;
         --hud-fill: hsla(var(--achromatic), 86%, 0.65);
-        --blue-darker: hsl(217, 50%, 10%);
-        --blue-lightest: hsl(214, 22%, 62%);
         --yellow: hsl(41, 76%, 55%);
         --yellow-hover: hsl(42, 80%, 59%);
         --yellow-active: hsl(39, 76%, 49%);
-        --felt-base: hsl(215, 52%, 19%);
-        --felt-light: hsla(206, 62%, 46%, 0.23);
-        --felt-edge: hsla(219, 72%, 7%, 0.44);
-        --felt-inset: rgba(3, 17, 36, 0.22);
-        --inset-text: hsl(212, 24%, 67%);
-        --font-color: hsl(var(--achromatic), 80%);
     }
 
-    #overlay-backdrop {
-        background-color: rgba(4, 10, 19, 0.37);
-    }
-
-    .overlay-panel {
-        --font-color: #e4edf7;
-        --blue-lightest: #b6c8de;
-        --panel-surface: linear-gradient(175deg, #172b45, #0e213b 67%, #0d1f39);
-        --panel-rim: linear-gradient(158deg, #405977, #6d8bab 12%, #344d6a 32%, #1c344f 76%, #30455f);
-    }
-
-    img {
-        filter: brightness(0.8);
+    .cardslot img,
+    .hole-cards :is(.card, .big) {
+        filter: brightness(var(--card-brightness));
     }
 }
 
