@@ -212,6 +212,7 @@ button:disabled {
 }
 
 #start-button.new-round-countdown-active {
+    --sweep-offset: 5.5em;
     margin: 0;
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
@@ -221,20 +222,30 @@ button:disabled {
 #new-round-cancel-button.new-round-countdown-active {
     position: relative;
     background-color: var(--blue-darker);
+    background-image: linear-gradient(rgba(139, 199, 255, 0.08), transparent 40%);
     color: transparent;
     text-shadow: none;
     margin: 0;
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
-    box-shadow: none;
+    box-shadow: inset 2px 0 3px -2px rgba(1, 8, 20, 0.65), inset 0 -2px rgba(2, 10, 25, 0.65);
 }
 
-#new-round-cancel-button::before {
+#new-round-cancel-button::before,
+#new-round-cancel-button::after {
     content: "";
     position: absolute;
     inset: 0;
-    background-color: var(--yellow);
     mask: url("../icons/close.svg") center / 2.25rem no-repeat;
+}
+
+#new-round-cancel-button::before {
+    background-color: rgba(1, 8, 20, 0.45);
+    transform: translateY(1px);
+}
+
+#new-round-cancel-button::after {
+    background-color: var(--yellow);
 }
 
 #start-button.new-round-countdown-active:active,
@@ -242,6 +253,10 @@ button:disabled {
     background-color: var(--blue);
     box-shadow: none;
     transform: none;
+}
+
+#new-round-cancel-button.new-round-countdown-active:active {
+    background-image: none;
 }
 
 input[type=range] {
@@ -1319,11 +1334,12 @@ PLAYER
         transition-duration: 260ms;
     }
 
-    .bot.active:not(.action-label) h3 {
+    .bot.active:not(.action-label) h3,
+    #start-button.new-round-countdown-active {
         color: transparent;
         text-shadow: none;
         background-image: linear-gradient(110deg, var(--blue-darker) 42%,
-            hsl(212, 13%, 54%) 50%, var(--blue-darker) 58%), var(--gold-gradient);
+            hsl(212, 13%, 54%) 50%, var(--blue-darker) 58%), var(--gold-gradient, none);
         background-size: 12em 100%, 100% 100%;
         background-clip: text, border-box;
         animation: thinking-sweep 2.8s ease-in-out infinite;
@@ -1332,11 +1348,11 @@ PLAYER
 
 @keyframes thinking-sweep {
     0% {
-        background-position: calc(50% - 4em) 0, 0 0;
+        background-position: calc(50% - var(--sweep-offset, 4em)) 0, 0 0;
     }
 
     84%, 100% {
-        background-position: calc(50% + 4em) 0, 0 0;
+        background-position: calc(50% + var(--sweep-offset, 4em)) 0, 0 0;
     }
 }
 
