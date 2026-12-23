@@ -88,6 +88,7 @@ import {
 	clearRenderedSeat,
 	getSeatSlot,
 	initAmountAnimations,
+	initCardBacks,
 	renderChipAmount,
 	renderChipStacks,
 	renderChipTransferAnimation,
@@ -3304,6 +3305,7 @@ App Bootstrap And Public API
 ---------------------------------------------------------------------------------------------------*/
 
 function init() {
+	initCardBacks();
 	initSound();
 	initSoundButton(soundButton);
 

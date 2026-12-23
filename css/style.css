@@ -1734,6 +1734,14 @@ PLAYER
     margin: 0.5vmin;
 }
 
+.hole-cards :is(.card, .big) {
+    aspect-ratio: 5 / 7;
+}
+
+.hole-cards :is(.card, .big):not([src]) {
+    visibility: hidden;
+}
+
 .hole-cards .big {
     width: 47vmin;
     margin: 4vmin;
@@ -2008,11 +2016,6 @@ MEDIA QUERIES
     .cardslot img,
     .hole-cards :is(.card, .big) {
         filter: brightness(var(--card-brightness));
-    }
-
-    /* Select the dark asset here because embedded SVG color queries differ across browsers. */
-    img[src="cards/1B.svg"] {
-        content: url("../cards/1B-dark.svg");
     }
 }
 

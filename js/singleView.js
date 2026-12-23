@@ -5,7 +5,7 @@ MODULE BOUNDARY: Synced Single-Seat Runtime
 import { createSeatActionControls } from "./shared/humanTurnController.js";
 import { connectPlayer } from "./shared/multiplayer.js";
 import { initSound, initSoundButton, playTurnChime } from "./shared/sound.js";
-import { initAmountAnimations, renderChipAmount, renderChipStack, renderSeatBet } from "./shared/tableViewRenderer.js";
+import { initAmountAnimations, initCardBacks, renderChipAmount, renderChipStack, renderSeatBet, renderSeatCards } from "./shared/tableViewRenderer.js";
 
 /* --------------------------------------------------------------------------------------------------
 Variables
@@ -56,6 +56,7 @@ Functions
 ---------------------------------------------------------------------------------------------------*/
 
 function init() {
+	initCardBacks();
 	initSound();
 	initSoundButton(soundButton);
 	document.addEventListener("touchstart", function () {}, false);
@@ -84,8 +85,7 @@ function clearSeat() {
 }
 
 function setCards(card1, card2, folded = false) {
-	cardSlots[0].src = card1 ? `cards/${card1}.svg` : "cards/1B.svg";
-	cardSlots[1].src = card2 ? `cards/${card2}.svg` : "cards/1B.svg";
+	renderSeatCards(cardSlots, [card1, card2]);
 
 	if (folded) {
 		singleViewEl.classList.add("folded");
