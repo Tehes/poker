@@ -444,10 +444,33 @@ export function renderCommunityCards(cardSlots, cardCodes = []) {
 	});
 }
 
+function getCardBackSrc() {
+	return matchMedia("(prefers-color-scheme: dark)").matches ? "cards/1B-dark.svg" : "cards/1B.svg";
+}
+
+export function initCardBacks() {
+	const colorScheme = matchMedia("(prefers-color-scheme: dark)");
+	const updateCardBacks = () => {
+		const backSrc = getCardBackSrc();
+		document.querySelectorAll(".hole-cards :is(.card, .big)").forEach((cardEl) => {
+			const src = cardEl.getAttribute("src");
+			if (!src || src === "cards/1B.svg" || src === "cards/1B-dark.svg") {
+				if (src !== backSrc) {
+					cardEl.src = backSrc;
+				}
+			}
+		});
+	};
+
+	updateCardBacks();
+	colorScheme.addEventListener("change", updateCardBacks);
+}
+
 export function renderSeatCards(cardEls, cardCodes = []) {
+	const backSrc = getCardBackSrc();
 	cardEls.forEach((cardEl, index) => {
 		const cardCode = cardCodes[index];
-		const src = cardCode ? `cards/${cardCode}.svg` : "cards/1B.svg";
+		const src = cardCode ? `cards/${cardCode}.svg` : backSrc;
 		if (cardEl.getAttribute("src") !== src) {
 			cardEl.src = src;
 		}

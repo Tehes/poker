@@ -5,7 +5,7 @@ MODULE BOUNDARY: Synced Single-Seat Runtime
 import { createSeatActionControls } from "./shared/humanTurnController.js";
 import { connectPlayer } from "./shared/multiplayer.js";
 import { initSound, initSoundButton, playTurnChime } from "./shared/sound.js";
-import { initAmountAnimations, renderChipAmount, renderChipStack, renderSeatBet, renderSeatCards } from "./shared/tableViewRenderer.js";
+import { initAmountAnimations, initCardBacks, renderChipAmount, renderChipStack, renderSeatBet, renderSeatCards } from "./shared/tableViewRenderer.js";
 
 /* --------------------------------------------------------------------------------------------------
 Variables
@@ -56,6 +56,7 @@ Functions
 ---------------------------------------------------------------------------------------------------*/
 
 function init() {
+	initCardBacks();
 	initSound();
 	initSoundButton(soundButton);
 	document.addEventListener("touchstart", function () {}, false);
