@@ -1364,6 +1364,7 @@ PLAYER
 }
 
 .hole-cards img {
+    color-scheme: light dark;
     width: 10vmin;
     margin: 0.5vmin;
 }

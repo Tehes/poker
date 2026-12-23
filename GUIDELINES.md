@@ -13,8 +13,8 @@ Keep three layers distinct under soft light from the upper left.
 - **Objects on the table.** Ground cards and chip stacks with contact shadows. Give buttons,
   nameplates and position markers fine edges and subtly embossed lettering. Use warm, matte
   gold for key actions, chip values, the active seat and the winner's rim. Keep D, SB and BB
-  smaller than the chips. Pair plain card faces with a muted slate back and a pattern large
-  enough to avoid moiré at playing size.
+  smaller than the chips. Pair plain card faces with bordeaux backs in light mode and muted
+  slate backs in dark mode. Keep the pattern large enough to avoid moiré at playing size.
 - **HUD and dialogs.** Use neutral frosted pills for game information. Give secondary controls
   subtle translucent backgrounds, fine outlines and light icons or text. Keep the seat rotation
   and removal controls circular and consistent with the sound and version buttons. Use light
