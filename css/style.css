@@ -321,7 +321,7 @@ output.invalid {
     color: var(--invalid);
 }
 
-.hidden {
+.hidden:not(.overlay-panel, #overlay-backdrop) {
     display: none !important;
 }
 
@@ -744,6 +744,32 @@ OVERLAY
         0 0 0 1px rgba(3, 15, 32, 0.25), 0 4px 10px rgba(2, 11, 24, 0.26),
         0 18px 48px rgba(2, 11, 24, 0.43);
     scrollbar-color: rgba(174, 211, 248, 0.35) transparent;
+}
+
+#overlay-backdrop.hidden,
+.overlay-panel.hidden {
+    visibility: hidden;
+    opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    #overlay-backdrop,
+    .overlay-panel {
+        transition-property: opacity, transform, visibility;
+        transition-duration: 200ms;
+        transition-timing-function: ease-out;
+    }
+
+    #overlay-backdrop.hidden,
+    .overlay-panel.hidden {
+        transition-duration: 140ms;
+        transition-timing-function: ease-in;
+    }
+
+    .overlay-panel.hidden {
+        transform: translate(-50%, -50%) scale(0.98);
+        pointer-events: none;
+    }
 }
 
 .overlay-panel > :where(.profile-content, .version-list-wrap, .instructions-content, .stats-table-wrap, .log-list-wrap) {
