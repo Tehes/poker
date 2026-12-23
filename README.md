@@ -7,7 +7,7 @@ the middle of the table and let everyone use their phones for private cards and 
 playing from elsewhere can see the full table on their own screens. For a solo game, take a
 seat against bots that remember how you played in previous tournaments.
 
-![Showdown at a six-player table](img/demo.png)
+![Showdown at a six-player table](img/demo.png?v=2)
 
 ## 🎮 Main Play Modes
 
@@ -54,7 +54,7 @@ Bots fill any seats you leave blank.
 
 | Multiplayer companion | Solo player profile |
 | :---: | :---: |
-| ![Private cards, betting controls and betting history](img/companion.png) | ![Tournament results and preflop statistics](img/profile.png) |
+| ![Private cards, betting controls and betting history](img/companion.png?v=2) | ![Tournament results and preflop statistics](img/profile.png?v=2) |
 
 *Both screenshots use example data.*
 
